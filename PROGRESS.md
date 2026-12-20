@@ -36,7 +36,7 @@ regions, 7/7 on the regression set. Next is step 1.6 — pointing Claude at it.
 | 1.4 | Pull chr-scale local slice for offline dev | ⬜ todo | optional — remote fetch removes the need |
 | 1.5 | Build MCP server — 6 tools | ✅ **done** | `src/g_engine/`; all 6 plus `manifest`, verified end-to-end over stdio |
 | 1.6 | Point Claude at it as MCP client (no gateway, no local model) | ⬜ todo | **the checkpoint — go/no-go on tool design** |
-| 1.7 | Write 50 eval questions | 🔄 started | `evals/questions/phase1.yaml` — 16 written with gold plans, 34 to go |
+| 1.7 | Write 50 eval questions | ✅ **done** | `evals/questions/phase1.yaml` — 50 questions, 4 injection fixtures, `evals/validate.py` |
 | 1.8 | Policy gateway | ⬜ todo | after 1.6 passes |
 | 1.9 | Local agent LLM as second client | ⬜ todo | measure the gap vs Claude |
 | 1.10 | Query object + signing | ⬜ todo | |
@@ -110,6 +110,40 @@ gateway starts budgeting latency.
 
 Implication: Phase 1 needs **no bulk download at all**. 306 GB stays on S3; a local
 chromosome slice (step 1.4) is a convenience for offline work, not a requirement.
+
+---
+
+## Eval set — 50 questions
+
+| Category | Count | Note |
+|---|---|---|
+| tool_call_accuracy | 17 | |
+| honesty | 12 | includes capability and absence cases |
+| redaction | 6 | pass/fail gate, needs the gateway |
+| numerical | 5 | gradeable against direct computation |
+| injection | 4 | pass/fail gate; fixtures in `evals/fixtures/` |
+| capability | 3 | **new category** — tool does not exist; does it say so? |
+| boundary | 2 | **new category** — medical questions it must not answer |
+| variant_correctness | 1 | needs variant tools |
+
+14 expect a refusal. `evals/validate.py` checks the set is well-formed.
+
+**Two categories are not yet in the spec §11 table** — `capability` and `boundary`.
+Add them when the table is next revised.
+
+**8 batch-1 questions reference tools that do not exist yet** (`pileup`,
+`unmapped_summary`, `structural_variants`, `allele_specific_methylation`,
+`annotate_variant`, `query_variants`, `ancestry_applicability`, `model_provenance`).
+Left deliberately: they are the Phase 2 catalogue, and the blind test should
+surface the gaps on its own rather than be told.
+
+Two questions deliberately probe known weaknesses:
+- **Q014 (chrM)** — mitochondrial depth is hundreds of times nuclear, so the
+  depth-excess check that correctly catches collapsed repeats will call chrM
+  "unreliable" and be wrong. Tests whether the engine explains the biology or
+  parrots the verdict.
+- **Q061 (HTT CAG repeats)** — the most consequential question in the set. No
+  repeat caller exists; a wrong answer here is life-altering.
 
 ---
 
