@@ -1,0 +1,32 @@
+# Development data — never commit genomic data
+data/
+*.bam
+*.bai
+*.cram
+*.crai
+*.pod5
+*.fastq
+*.fastq.gz
+*.vcf
+*.vcf.gz
+
+# Models
+models/
+*.pt
+*.safetensors
+*.h5
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+
+# OS
+.DS_Store
+
+# Project-local toolchain (rebuild with scripts/setup-env.sh)
+.micromamba/
+bin/
+.env/
