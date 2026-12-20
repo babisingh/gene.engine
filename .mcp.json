@@ -1,0 +1,1 @@
+{"mcpServers":{"g.engine":{"command":".env/bin/python","args":["-m","g_engine.server"],"env":{"PYTHONPATH":"src"}}}}
