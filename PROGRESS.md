@@ -3,14 +3,15 @@
 **Read this first.** Durable status across sessions. Update it in the same turn as the work,
 not at the end of a session.
 
-Last updated: 2026-12-21
+Last updated: 2026-12-21 (MCP server built)
 
 ---
 
 ## Where things stand
 
-Spec written, data source identified and verified, model stack costed. Nothing built yet.
-Blocked on two decisions from B. (see Open decisions).
+The MCP genome server is built and working against the live HG002 BAM. Six tools plus
+`manifest`, all answering over stdio. Mappability thresholds calibrated against control
+regions, 7/7 on the regression set. Next is step 1.6 — pointing Claude at it.
 
 ---
 
@@ -32,8 +33,8 @@ Blocked on two decisions from B. (see Open decisions).
 | 1.1 | Identify HG002 ONT source | ✅ done | verified, see Data below |
 | 1.2 | Install toolchain (samtools, minimap2, htslib) | ✅ done | `scripts/setup-env.sh` → project-local `.env`; samtools 1.21, htslib 1.21, minimap2 2.31, pysam 0.23.3 |
 | 1.3 | Prove remote region fetch over HTTPS range requests | ✅ **done — validated** | see Verified findings below; `scripts/fetch-region.sh` |
-| 1.4 | Pull chr-scale local slice for offline dev | ⬜ todo | ~5–10 GB |
-| 1.5 | Build MCP server — 6 tools | ⬜ todo | `resolve_locus`, `region_summary`, `coverage_profile`, `mappability`, `methylation_profile`, `phase_region` |
+| 1.4 | Pull chr-scale local slice for offline dev | ⬜ todo | optional — remote fetch removes the need |
+| 1.5 | Build MCP server — 6 tools | ✅ **done** | `src/g_engine/`; all 6 plus `manifest`, verified end-to-end over stdio |
 | 1.6 | Point Claude at it as MCP client (no gateway, no local model) | ⬜ todo | **the checkpoint — go/no-go on tool design** |
 | 1.7 | Write 50 eval questions | 🔄 started | `evals/questions/phase1.yaml` — 16 written with gold plans, 34 to go |
 | 1.8 | Policy gateway | ⬜ todo | after 1.6 passes |
