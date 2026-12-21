@@ -225,9 +225,38 @@ read-name → haplotype.** `phase_region` followed by `methylation_profile` is d
 composable; the server instructions say so, because a model that produces an allele-specific
 claim from those two calls has invented it.
 
-This is the capability that justifies a BAM-first engine. Measured on GNAS: one 17,584 bp
-block, 1,590 comparable CpG sites, 44.2% differing by more than 50 points, haplotype medians
-0.136 and 0.857. TP53 control: 3.7%. A variant list cannot show either number.
+This is the capability that justifies a BAM-first engine.
+
+> **Correction, 2026-12-21 (checkpoint 1.6).** This entry originally read: *"Measured on
+> GNAS: one 17,584 bp block, 1,590 comparable CpG sites, 44.2% differing by more than 50
+> points, haplotype medians 0.136 and 0.857. TP53 control: 3.7%."* **The 44.2% was an
+> artefact and is withdrawn.** The tool collected sites across the whole 71 kb gene while its
+> only phase block spanned 17.6 kb, so 1,356 of the 1,590 sites — 85%, the nearest of them
+> 53 kb from the block — were scored against haplotype labels that block never assigned.
+> Within the block the figure is 4.7% against a TP53 control of 2.5%: no separation. The
+> tool's own caveat said to check `n_blocks == 1`, and that check passed. Fixed in D-019.
+>
+> GNAS cannot demonstrate this capability in HG002 at all. Its imprinted DMRs sit at the
+> 5′ end, and that region carries **one** heterozygous site across 22 kb (none in the narrow
+> exon 1A window), so read-backed phasing cannot reach it. That is a property of this
+> sample, not a defect.
+
+Measured instead at loci where HG002 *is* heterozygous across the imprinted DMR, with the
+corrected tool — combined modified C, sites restricted to the block:
+
+| locus | block | sites | differing >50 pts | haplotype medians |
+|---|---|---|---|---|
+| KCNQ1OT1 ICR2 | 6,169 bp | 216 | **91.7%** | 0.969 vs 0.077 |
+| PEG3 | 8,467 bp | 248 | 67.7% | 0.235 vs 1.000 |
+| SNRPN ICR | 8,407 bp | 169 | 63.9% | 0.946 vs 0.188 |
+| MEST | 4,867 bp | 69 | 37.7% | 1.000 vs 0.633 |
+| MEG3 IG-DMR | 16,029 bp | 314 | 7.0% | 0.875 vs 0.800 |
+| PLAGL1 | 5,804 bp | 29 | 0.0% | 1.000 vs 1.000 |
+| TP53 (control) | 6,640 bp | 120 | 2.5% | — |
+
+KCNQ1OT1 is the demonstration: one allele essentially fully methylated and the other
+essentially unmethylated across 216 consecutive sites. No variant list can show it. The two
+negatives in the table matter as much — the measure does not fire everywhere.
 
 It reports that the alleles differ, **not** which parent each came from. Parent of origin
 needs trio data — HG003 and HG004 are available for this sample — or an ICR prior. Phase 2.
@@ -402,3 +431,144 @@ Also folded in: every read of the BAM now goes through `Reads`, the unplaced rec
 included. `tools.py` had been calling `bam.fetch("*")` and reading `bam.mapped` off the
 handle directly, against what `bam.py`'s own docstring promised — and those calls were
 exactly the ones with no retry around them.
+
+---
+
+### D-019 · Phasing never samples, and a phase block is the unit of allele-specific work
+**2026-12-21**
+
+Two findings from checkpoint 1.6, with one root.
+
+`_phase` capped heterozygous sites at 200 and sampled past that with `hets[::step]`,
+disclosing nothing. Over 238 kb at chr6:31,121,818 it reported 190 sites where the pileup has
+2,088 — and 2,088 // 200 + 1 = step 11, which takes exactly 190. The same 10 kb and 24 kb
+windows matched an independent pileup exactly (51 and 91), which is what ruled out a method
+difference. Meanwhile `region_summary`'s own refusal text promised that "the engine will not
+silently sample".
+
+Dropping sites is not a loss of detail, it is a **flattering** bias. A dropped site is a
+dropped chance to observe a haplotype switch, so blocks come out longer and `mean_agreement`
+*rises* as the sampling gets worse. The corrected engine splits that 238 kb into 9 blocks,
+largest 131,868 bp, where the capped version reported a single block spanning the lot.
+
+The cap was paying for a cost that does not exist: carriers are now indexed per site in one
+pass, so the greedy walk touches only the reads at each site. 2,088 sites cost a few hundred
+thousand operations against a ~5 s BAM fetch. `MAX_READS` and `MAX_REGION_BP` already bound
+the work, and `MAX_HET_SITES` is gone.
+
+The second finding shares the root. Haplotype labels mean nothing outside the block that
+produced them, and `_phase` was committing assignments to one pooled dict as it walked —
+including reads coloured at a lone heterozygous site that never grew into a block. So
+`allele_specific_methylation` compared two unrelated labellings and called the difference
+allele-specific. Now assignments are held per block and committed only when a block closes
+with two or more sites, and ASM analyses **one block**, reporting `analysed_locus` and why it
+differs from the locus asked about. Further blocks are named and explicitly not pooled.
+
+What this costs: ASM answers about less DNA than the caller asked for. That is the honest
+answer. Methylation outside a phase block cannot be attributed to a haplotype by this method,
+and saying so is the finding.
+
+---
+
+### D-020 · Modification marks are combined per molecule before thresholding
+**2026-12-21**
+
+The 5mC/5hmC model splits probability between two marks, so a cytosine modified on half the
+molecules can score below 0.5 for **each** mark and report 0.000 twice. At
+chr20:58,891,647-58,891,720 six consecutive CpGs read 5mC 0.000 and 5hmC 0.000 while 42-52%
+of covering molecules carry a modified C. Across that whole 400 bp window both marks read
+near zero individually while the combined value runs 0.3-0.6. A differentially methylated
+region read as unmethylated.
+
+Every site now also carries an `any_modified_C` row: per read, probabilities are summed
+across cytosine marks and then thresholded. That is the quantity people mean by "is this
+cytosine modified", and it is what `allele_specific_methylation` compares. Per-mark rows
+remain, because 5mC and 5hmC are genuinely different marks — but the engine no longer forces
+a reader to add them up mentally and get it wrong.
+
+This required keeping modification probabilities per read name inside the collector. Those
+names are `identifying` and never leave the module, like the phasing join in D-013.
+
+---
+
+### D-021 · Reference composition scores the verdict; coverage evenness does not
+**2026-12-21**
+
+`mappability` was wrong in both directions at once, and both errors were already visible in
+its own payload.
+
+**Too trusting.** CYP2D6 came back `reliable` — 100% segmental duplication at 96.99%
+identity to CYP2D7, the entire difficulty of CYP2D6 genotyping — because read metrics looked
+clean and the verdict never consulted `reference_composition`, which was sitting in the same
+response. MAPQ stays high when one copy happens to win. Reference composition now contributes
+flags, gated on identity, because duplication only defeats long reads when copies are
+near-identical:
+
+    HLA-DRB1 0.9019   BRCA1 0.9236   ACTB 0.9423  |  CYP2D6 0.9699   NBPF1 0.9850
+    PMS2 0.9919   SMN1 0.9987   H19 0.9988
+
+The line sits at 0.96, in the gap between ACTB's processed pseudogene — resolvable, and ACTB
+measures 0.0000 of reads below MAPQ 10 — and CYP2D7. PMS2 moves from `reliable` to `caution`
+as a result, which is a correction too: 73% segdup at 99.19% identity with 6.5% of reads
+below MAPQ 10 was never `reliable`, and the old expectation was an assumption of mine, not a
+measurement.
+
+**Too suspicious.** BRCA1 came back `caution`, `trustworthy: false`, on coverage CV 0.26
+alone, at mean MAPQ 59.9 with not one read below MAPQ 10. Since the server instructions tell
+a model to decline when the verdict is not `reliable`, that meant declining to interpret
+BRCA1. A per-base CV grows with region width as ordinary depth ripple accumulates, so a fixed
+threshold punishes long genes; windowing it over 1 kb did not help, because the unevenness is
+real and at a larger scale. The threshold was the wrong instrument.
+
+So coverage evenness is **reported, not scored**. This tool answers whether reads here are
+placed correctly, and depth ripple across an 80 kb gene is not evidence that they are not.
+Depth *excess* and *deficit* still score — collapsed copies and unexpected ploidy are
+placement-relevant in a way that ripple is not.
+
+---
+
+### D-022 · A symbol at two loci is refused, not resolved to one of them
+**2026-12-21**
+
+`resolve_locus(gene: "SMN2")` returned SMN1's locus. refGene carries SMN2 transcripts at both
+copies, the longest at each differ by 2 bp, and "longest transcript per symbol" picked the
+telomeric one — about 1 Mb from the real SMN2. The caller asking about the gene whose copy
+number sets spinal muscular atrophy severity silently received its paralogue.
+
+This is not a corner case: refGene places **743 of 28,278 symbols (2.6%)** at more than one
+primary locus, and they are precisely the symbols where guessing hurts — SMN1/SMN2, the AMY1
+amylase cluster, ARL17A/B across the 17q21.31 inversion, the pseudoautosomal genes that sit
+on chrX and chrY at once. The gene table now holds one row per (symbol, distinct locus), and
+`lookup` refuses a multi-locus symbol with every candidate listed, telling the caller to pass
+the coordinates of the copy they mean.
+
+SMN1 is refused too, not only SMN2. By convention the name belongs to the telomeric copy, but
+refGene's table does not encode that convention, and an engine that cannot tell them apart
+should not pretend the name disambiguates. Callers that need the locus pass coordinates —
+`evals/run_calibration.py` now does.
+
+---
+
+### D-023 · D-015 reintroduced a confident false cause; D-014 stands
+**2026-12-21**
+
+D-014 removed asserted mechanisms from `mappability` because a confident false cause is worse
+than no cause. D-015 put one back. On `chrM:1-16569` the engine returned, in one payload:
+
+- `reference_explains`: "83% of this window is segmental duplication … Low MAPQ here is the
+  aligner choosing between near-identical copies, and excess depth is those copies collapsed
+  — both are properties of GRCh38, not of this sequencing run."
+- `cannot_distinguish[0]`: "NOTE: this is the mitochondrial genome — high depth and
+  end-clipping are expected here and the flags above should not be read as mapping defects".
+
+Two contradictory explanations, and the confident one was wrong twice over. The matching
+nuclear sequence is NUMT — ancient insertions *of* mitochondrial DNA into the nuclear genome,
+not nuclear copies that mitochondrial reads collapse onto — and mitochondrial depth is
+organelle copy number per cell.
+
+The field is now `reference_may_account_for`. It names only flags that actually fired, says
+what the composition *would* account for rather than what it does, and states that whether it
+does is not established. Where the chromosome already has a known unrelated explanation for
+its depth, the collapsed-copy clause is suppressed and the NUMT direction is spelled out. On
+a region with clean metrics it now says the composition explains nothing here — and that
+clean metrics are no proof the copies were told apart.

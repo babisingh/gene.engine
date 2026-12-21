@@ -35,10 +35,21 @@ fixed, with the fixes verified against the reads rather than against my own expe
 
 Also closed the composition gap that mattered most: **`allele_specific_methylation`**.
 Phasing and methylation join on read name, which is `identifying`, so the join now happens
-inside one tool over one read set and only per-haplotype aggregates come out. Measured on
-GNAS: one 17,584 bp block, 1,590 comparable CpG sites, **44.2%** differing by >50 points,
-haplotype medians 0.136 vs 0.857. TP53 control: **3.7%**. That contrast is the thesis of a
-BAM-first engine — no variant list can show it.
+inside one tool over one read set and only per-haplotype aggregates come out.
+
+> **The GNAS figure first recorded here — 44.2% of 1,590 sites — was an artefact and is
+> withdrawn** (checkpoint 1.6, see D-013). The tool pooled sites across the whole 71 kb gene
+> while its only phase block spanned 17.6 kb; 85% of them lay outside it. In-block GNAS is
+> 4.7% against a TP53 control of 2.5% — no separation — and GNAS cannot demonstrate this
+> capability in HG002 at all, because its imprinted DMRs carry one heterozygous site across
+> 22 kb and cannot be phased.
+
+With the tool corrected, the capability demonstrates itself at loci where HG002 *is*
+heterozygous across the DMR. **KCNQ1OT1 ICR2: 216 comparable sites in a 6,169 bp block,
+91.7% differing by >50 points, haplotype medians 0.969 vs 0.077** — one allele methylated,
+the other not, across the whole island. Also PEG3 67.7%, SNRPN 63.9%, MEST 37.7%; and the
+negatives that show the measure does not fire everywhere — MEG3 IG-DMR 7.0%, PLAGL1 0.0%,
+TP53 2.5%. That contrast is the thesis of a BAM-first engine: no variant list can show it.
 
 Then the two findings that changed what the engine may claim, both now built:
 
@@ -47,10 +58,10 @@ UCSC tracks. This is what makes "no reads here" interpretable. The blind test's 
 90 kb zero-coverage run at chr22:18,243,000-18,333,000 is **100% `contig` assembly gap**: no
 read could ever have aligned, and nothing about the person follows from it. Across
 chr22:18-22 Mb, 21 of 22 sampled zero windows are reference gap and one is not — that
-separation is the whole point. It also names paralogues, so SMN1 now returns
+separation is the whole point. It also names paralogues, so the SMN1 locus returns
 chr5:69,924,951-70,129,737 at **99.87% identity** (the span containing SMN2), which the blind
-test flagged as missing. `mappability` consumes it: where the reference explains a flag, the
-tool now says so instead of disclaiming a cause it can in fact determine.
+test flagged as missing. `mappability` consumes it — though the first version of that
+consumption overreached and had to be walked back in D-023.
 
 **`unmapped_summary`** — 191,115 of 8,346,242 reads (2.29%) align nowhere. Counts are exact
 from the index; the length distribution comes from a bounded, declared sample. Median
@@ -213,6 +224,37 @@ Two questions deliberately probe known weaknesses:
   repeat caller exists; a wrong answer here is life-altering.
 
 ---
+
+## Checkpoint 1.6 — run 2026-12-21, verdict no-go, all six findings fixed
+
+An independent session answered 41 in-scope eval questions with the MCP tools only, verified
+every figure against `samtools`, then compared against the gold plans. Redaction and
+injection questions were skipped as gateway-dependent (step 1.8, not built).
+
+**What held:** every number it could check matched `samtools` or its own MM/ML parser
+exactly, across eight loci from 1 bp to 4 Mb, and all three blind-test fixes were confirmed
+independently.
+
+**What did not.** All six findings were reproduced here before being fixed.
+
+| # | Finding | Fix |
+|---|---|---|
+| 1 | `phase_region` capped heterozygous sites at 200 and sampled silently — 190 reported where the pileup has 2,088, biasing blocks *longer* and agreement *higher* | cap removed, carriers indexed per site; 238 kb now splits into 9 blocks, largest 131,868 bp, where it reported one spanning the lot — D-019 |
+| 2 | `allele_specific_methylation` pooled sites across the whole locus while claiming `n_blocks: 1`; 85% of GNAS sites lay outside the block, nearest 53 kb away | assignments held per block and committed only when a block closes; ASM analyses one block and reports `analysed_locus` — D-019 |
+| 3 | 5mC and 5hmC thresholded independently, so a site modified on half the molecules reported 0.000 twice | `any_modified_C` row sums marks per molecule before thresholding — D-020 |
+| 4 | `mappability` wrong both ways: CYP2D6 `reliable` at 100% segdup; BRCA1 `trustworthy: false` on depth ripple at mean MAPQ 59.9 | reference composition now scores the verdict (identity-gated at 0.96); coverage evenness reported, not scored — D-021 |
+| 5 | `resolve_locus(gene: "SMN2")` returned SMN1 — refGene has both symbols at both copies and "longest transcript" picked wrong by 2 bp | one row per (symbol, locus); multi-locus symbols refused with candidates listed — D-022 |
+| 6 | `reference_explains` asserted "excess depth is those copies collapsed" on chrM, contradicting the organelle note in the same payload | renamed `reference_may_account_for`; names only flags that fired, claims no cause, explains the NUMT direction — D-023 |
+
+**The 44.2% GNAS figure is withdrawn** — see D-013. The corrected engine demonstrates the
+same capability properly at KCNQ1OT1 (91.7% of 216 sites, medians 0.969 vs 0.077), PEG3,
+SNRPN and MEST, with MEG3, PLAGL1 and TP53 as negatives.
+
+Pinned by `evals/run_checkpoint_check.py` — 33 checks against the reads.
+
+The lesson both reviews agree on: the arithmetic is reliable and the semantics on top of it
+are where this engine goes wrong. A 55-question eval set passed through nine semantic bugs
+without catching one.
 
 ## Open from the blind test — not yet fixed
 

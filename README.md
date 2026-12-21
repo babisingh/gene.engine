@@ -40,6 +40,7 @@ PYTHONPATH=src .env/bin/python evals/validate.py             # eval set well-for
 PYTHONPATH=src .env/bin/python evals/run_reference_check.py  # track coordinates (offline)
 PYTHONPATH=src .env/bin/python evals/run_calibration.py      # mappability, needs network
 PYTHONPATH=src .env/bin/python evals/run_retry_check.py       # dropped-connection recovery
+PYTHONPATH=src .env/bin/python evals/run_checkpoint_check.py # checkpoint 1.6 fixes, needs network
 .env/bin/python evals/run_contract_check.py                  # payload shape over a live MCP session
 ```
 
@@ -55,12 +56,21 @@ PYTHONPATH=src .env/bin/python evals/run_retry_check.py       # dropped-connecti
 
 ## Status
 
-**Phase 1 built.** Nine tools plus `manifest` over MCP, answering against the live HG002 BAM
-with no local copy of it. Independently blind-tested, with the three semantic bugs that found
-fixed and pinned by regression tests. Next is the step 1.6 checkpoint — pointing Claude at it
-and judging the tool design.
+**Phase 1 built, checkpointed twice.** Nine tools plus `manifest` over MCP, answering against
+the live HG002 BAM with no local copy of it. Two independent reviews — a blind test and the
+step 1.6 checkpoint — found nine semantic bugs between them, all fixed and pinned by
+regression tests. The checkpoint returned **no-go** and was right to: two of its findings
+(phasing silently sampled heterozygous sites; allele-specific methylation pooled sites
+outside the phase block) invalidated a headline result this README used to quote.
 
-What it can do that a variant list cannot: allele-specific methylation at imprinted loci,
+The pattern across both reviews is worth stating plainly: **every number the engine
+computes has matched `samtools` exactly, at every locus checked, from 1 bp to 4 Mb. The
+semantics layered on top of those numbers are where it went wrong, and a 55-question eval
+set passed through both sets of bugs without catching one of them.**
+
+What it can do that a variant list cannot: allele-specific methylation at imprinted loci
+(KCNQ1OT1: 216 CpG sites in one phase block, 91.7% differing by more than 50 points between
+the two copies, haplotype medians 0.969 and 0.077),
 methylation anywhere rather than only at called variants, read-backed phasing, and an honest
 account of what the *reference* contributes to an answer — including telling a GRCh38
 assembly gap from a deletion, which are otherwise indistinguishable.

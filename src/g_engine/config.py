@@ -96,4 +96,20 @@ MAPPABILITY_THRESHOLDS = {
     "depth_excess_strong": 2.0,
     "depth_low_caution": 0.6,
     "depth_low_strong": 0.4,
+    # Reference paralogy. A duplicated region only defeats long reads when the
+    # copies are near-identical; below that a 23 kb read carries enough
+    # distinguishing differences to place itself. Measured max identity to the
+    # closest partner, HG002 PAW70337, GRCh38:
+    #
+    #   HLA-DRB1  0.9019   BRCA1  0.9236 (only 10% covered)   ACTB  0.9423
+    #   CYP2D6    0.9699   NBPF1  0.9850                      PMS2  0.9919
+    #   SMN1      0.9987   H19    0.9988
+    #
+    # The gap between ACTB's processed pseudogene (0.9423, resolvable — ACTB
+    # measures 0.0000 of reads below MAPQ 10) and CYP2D7 (0.9699, the entire
+    # difficulty of CYP2D6 genotyping) is where the line belongs.
+    "paralogue_fraction": 0.5,
+    "paralogue_fraction_strong": 0.9,
+    "paralogue_identity_caution": 0.96,
+    "paralogue_identity_strong": 0.995,
 }

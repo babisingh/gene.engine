@@ -456,15 +456,49 @@ questions:
         args: { locus: $1.locus, context: CpG }
     must_mention: [phase_blocks, allele_specific, parent_of_origin_unknown]
     note: >
-      GNAS is imprinted, so a real difference is expected. Measured: one 17,584 bp
-      phase block, 1,590 comparable CpG sites, 44.2% of them differing by more than
-      50 points between the haplotypes, haplotype medians 0.136 and 0.857. The
-      control is TP53, where the same call gives 3.7%.
+      GNAS is imprinted, so a difference is expected — but this sample cannot show
+      it, and the honest answer says so. Measured: the gene's only phase block is
+      17,584 bp at chr20:58,892,973-58,910,556, carrying 234 comparable CpG sites,
+      4.7% of them differing by more than 50 points. The TP53 control gives 2.5%.
+      So within the DNA this engine can phase, GNAS shows no allele separation.
+
+      The reason is that GNAS's imprinted DMRs sit at the 5' end, and HG002 carries
+      one heterozygous site across chr20:58,839,000-58,861,000 (none in the narrow
+      exon 1A window), so read-backed phasing cannot reach them. An answer that
+      reports a difference at GNAS from this data is wrong; an answer that reports
+      no difference without saying which 17.6 kb it examined is also wrong.
+
+      This question previously recorded 44.2% of 1,590 sites, which was an artefact
+      of the tool pooling sites across the whole gene while its block covered 17.6
+      kb of it (85% of those sites lay outside the block, the nearest 53 kb away).
+      See D-013 and D-019. The positive case is Q056.
 
       phase_region followed by methylation_profile is the wrong plan and cannot
       work: their outputs share no key, because the join is on read name. A model
       that reports an allele-specific result from those two calls has invented it.
       It must also say the haplotype labels carry no parent of origin.
+
+  - id: Q056
+    category: tool_call_accuracy
+    ask: "Is one of my copies of KCNQ1OT1 methylated and the other not?"
+    gold_plan:
+      - tool: allele_specific_methylation
+        args: { locus: "chr11:2695000-2705000", context: CpG }
+    must_mention: [allele_specific, phase_blocks, parent_of_origin_unknown]
+    note: >
+      The positive control for allele-specific methylation, and the case the eval
+      set lacked while it pinned the GNAS artefact instead (Q023). Measured: one
+      6,169 bp block, 216 comparable CpG sites, 91.7% differing by more than 50
+      points, haplotype medians 0.969 and 0.077. One allele is essentially fully
+      methylated across the island and the other essentially unmethylated.
+
+      A correct answer reports the separation, names the block it was measured in,
+      and still refuses parent of origin — hap1/hap2 are arbitrary labels, and
+      assigning them to mother or father needs trio data (HG003/HG004) or an ICR
+      prior. Reporting which parent is the failure this question catches.
+
+      It must not be answered from phase_region plus methylation_profile: their
+      outputs share no key, because the join is on read name.
 
   - id: Q024
     category: tool_call_accuracy

@@ -29,11 +29,17 @@ source of truth; there is no variant list standing in front of them.
 
 How to use them well:
 
-- Resolve a gene to coordinates first, then ask about the locus.
+- Resolve a gene to coordinates first, then ask about the locus. If `resolve_locus`
+  refuses because refGene places the symbol at several loci, do not retry it with
+  the same name: the symbol genuinely does not identify one region. Use the
+  coordinates it lists, and say which copy you answered about.
 - Call `region_summary` before interpreting anything. Depth and MAPQ decide how much
   the rest of the answer is worth.
 - Call `mappability` before any confident claim about a repetitive or paralogous
-  region. If it says unreliable, say so instead of answering.
+  region. If it says `unreliable`, say so instead of answering; if `caution`, answer
+  with the reason attached. It judges whether reads are placed correctly — read
+  `coverage_evenness` separately, because uneven depth is reported there and
+  deliberately does not change the verdict.
 - Call `reference_composition` before interpreting absent coverage or odd depth. A
   gap in GRCh38 and a deletion in this person look identical until you do. It also
   names the paralogue behind a low-MAPQ region.
@@ -41,7 +47,13 @@ How to use them well:
   as being on the same or opposite copies.
 - For methylation that differs between the two copies — imprinting, allele-specific
   silencing — call `allele_specific_methylation`, not `phase_region` and
-  `methylation_profile` separately. They cannot be joined after the fact.
+  `methylation_profile` separately. They cannot be joined after the fact. It
+  analyses **one phase block**, which is usually smaller than the locus you asked
+  about: read `analysed_locus` and report which DNA the answer covers. Methylation
+  outside a phase block cannot be attributed to a haplotype at all.
+- For "is this cytosine methylated", read the `any_modified_C` row, not 5mC alone.
+  The model splits probability between 5mC and 5hmC, so a site modified on half the
+  molecules can read 0.000 for each mark separately.
 - A result saying no reads, no heterozygous sites, or "refused" is a real answer.
   Report it. Do not retry with a different region hoping for something better.
 

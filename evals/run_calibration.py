@@ -18,10 +18,16 @@ CASES = [
     ("TP53", "reliable", "ordinary single-copy gene"),
     ("HBB", "reliable", "ordinary single-copy gene"),
     ("ACTB", "reliable", "ordinary single-copy gene"),
-    ("SMN1", "unreliable", "near-identical paralog SMN2 — Q011"),
+    # By coordinate, not by name: refGene places both SMN1 and SMN2 at both
+    # copies, so resolve_locus now refuses the symbol (see annotation.py).
+    ("chr5:70924941-70953015", "unreliable", "SMN1 locus; 99.87% paralogue — Q011"),
     ("HLA-DRB1", "unreliable", "hypervariable; reads differ from the reference"),
-    ("PMS2", "reliable", "has a pseudogene, but long reads resolve it"),
     ("NBPF1", "unreliable", "segmental duplication; collapsed repeats"),
+    # Checkpoint 1.6. The verdict used to ignore reference composition and to
+    # score coverage evenness, so it was wrong in both directions at once.
+    ("BRCA1", "reliable", "80 kb, uneven depth, flawless placement — was caution"),
+    ("CYP2D6", "caution", "100% segdup, 96.99% to CYP2D7 — was reliable"),
+    ("PMS2", "caution", "73% segdup at 99.19%; 6.5% of reads below MAPQ 10"),
     # The two the MAPQ-0 metric was blind to. Both have ZERO reads at MAPQ 0 and
     # 98-100% below MAPQ 10, so they are the regression that matters most: if a
     # future change reverts the placement metric to "MAPQ == 0", these flip to

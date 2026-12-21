@@ -18,7 +18,9 @@ async def main():
                 print(f"  {t.name}({', '.join(props)})")
             for name, args in [
                 ("manifest", {}),
+                # Both now refuse: refGene places each at both copies.
                 ("resolve_locus", {"gene": "SMN1"}),
+                ("resolve_locus", {"gene": "SMN2"}),
                 ("mappability", {"locus": "chr5:70925030-70953942"}),
                 ("resolve_locus", {"gene": "NOTAGENE"}),
                 ("region_summary", {"locus": "chr1:1-9000000"}),
