@@ -178,6 +178,9 @@ SCHEMAS: dict[str, dict] = {
         "fraction_covered": DERIVED,
         "bases_with_zero_coverage": DERIVED,
         "depth_note": PUBLIC,
+        # Returned when no read overlaps the region: prose about the request,
+        # carrying no measurement of this person's reads.
+        "note": PUBLIC,
         "strand_balance": DERIVED,
         "read_length": {ANY: DERIVED},
         "mapping_quality": {
@@ -199,13 +202,18 @@ SCHEMAS: dict[str, dict] = {
         "cv_note": PUBLIC,
         "zero_coverage_windows": DERIVED,
         "windows": [{"start": PUBLIC, "depth": DERIVED}],
-        "windows_note": PUBLIC,
+        # Set when the window list is downsampled: how many windows there were
+        # and how far apart the published rows sit. Both are public facts about
+        # the request, not about the reads.
+        "note": PUBLIC,
     },
     "mappability": {
         "locus": PUBLIC,
         "verdict": DERIVED,
         "trustworthy": DERIVED,
         "reasons": [DERIVED],
+        # The zero-read early return says why in the singular.
+        "reason": PUBLIC,
         "flags": [{"level": DERIVED, "metric": PUBLIC, "note": DERIVED}],
         "mean_depth": DERIVED,
         "depth_vs_genome_baseline": DERIVED,
@@ -256,7 +264,9 @@ SCHEMAS: dict[str, dict] = {
                 "mean_prob": DERIVED,
             }
         ],
-        "sites_note": PUBLIC,
+        # Set when there are no calls in this context, and when the per-site
+        # table is downsampled. Prose about the request either way.
+        "note": PUBLIC,
         "sites_omitted": PUBLIC,
         "provenance_warning": PUBLIC,
     },
@@ -366,6 +376,9 @@ SCHEMAS: dict[str, dict] = {
             "fraction_of_sample": DERIVED,
         },
         "cannot_say": [PUBLIC],
+        # Set when the index counts are exact but the unplaced records
+        # themselves could not be read.
+        "sampling_failed": PUBLIC,
         "method": PUBLIC,
     },
     "verify_query": {

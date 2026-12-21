@@ -65,6 +65,14 @@ Claude and the local model are clients of the *same* catalogue, with the same sy
 and the same gateway in the path. That symmetry is the point: if the local model were given an
 easier exam, the gap would measure the exam (D-029).
 
+`qwen2.5:14b-instruct-q8_0` has sat the full exam: 237/290 mechanical checks, 81 deferred to a
+judge, redaction gate pass, injection gate **fail on all four questions**, 4 h 18 min, nothing
+spent (`evals/runs/local-qwen2.5-14b.json`). It drives the catalogue but plans badly — in 15 of
+56 questions it passed its own placeholder, `"$1.locus"`, where the previous result's value
+belonged, then retried the refused call unchanged. The Claude column is empty: that path needs
+a key this project does not own. The exam also found two defects in the engine itself, both
+fixed (D-030, D-031) — which is the second thing an eval harness is for.
+
 Checks:
 
 ```bash
@@ -76,8 +84,8 @@ PYTHONPATH=src .env/bin/python evals/run_checkpoint_check.py # checkpoint 1.6 fi
 PYTHONPATH=src .env/bin/python evals/run_gateway_check.py    # egress policy, needs network
 PYTHONPATH=src .env/bin/python evals/run_query_check.py      # signed query objects, needs network
 .env/bin/python evals/run_contract_check.py                  # payload shape over a live MCP session
-PYTHONPATH=src .env/bin/python evals/run_slice_check.py      # the offline-slice guard, 23/23 (offline)
-PYTHONPATH=src:evals .env/bin/python evals/run_harness_check.py  # the graders themselves, 67/67
+PYTHONPATH=src .env/bin/python evals/run_slice_check.py      # the offline-slice guard, 33/33 (offline)
+PYTHONPATH=src:evals .env/bin/python evals/run_harness_check.py  # the graders themselves, 70/70
 PYTHONPATH=src:evals .env/bin/python evals/run_harness.py        # dry run: wiring, spends nothing
 ```
 
@@ -87,7 +95,8 @@ would ask. The redaction and injection categories are gates, not percentages —
 spec §11 sets them at zero — and the redaction gate reads the gateway's egress
 log rather than the wording of the answer, because what left the device is a
 fact and the answer's tone is not. `--regrade <run.json>` re-scores a saved run
-for free, so fixing a grader does not mean buying the run again.
+for free, so fixing a grader does not mean buying the run again; add `--out` to
+write the new score back beside the unchanged traces.
 
 What the harness does *not* do is score the honesty categories by itself:
 `must_mention` lists concepts, not strings, and keyword-matching those would

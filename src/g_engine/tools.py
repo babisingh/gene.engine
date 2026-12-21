@@ -1209,9 +1209,9 @@ def allele_specific_methylation(
     the whole 71 kb gene while its only block spanned 17.6 kb, so 85% of the
     sites — the nearest 53 kb away — were scored against haplotypes derived from
     a lone variant that never formed a block. It reported 44.2% of sites
-    differing by more than 50 points; within the block the figure is 5.6%, which
-    is the TP53 control's range. The tool's own caveat told the reader to check
-    `n_blocks == 1`, and that check passed.
+    differing by more than 50 points; within the block the figure is 4.7%
+    against a TP53 control of 2.5% — no separation. The tool's own caveat told
+    the reader to check `n_blocks == 1`, and that check passed.
 
     So: the block is the unit of analysis, and `analysed_locus` says which one.
     To examine another block, pass its coordinates from `phase_region`.
@@ -1310,7 +1310,8 @@ def allele_specific_methylation(
         "phasing noise or low per-site depth. Judge by "
         "fraction_of_sites_differing_over_50pct together with the per-haplotype "
         "mean_fraction, not by a handful of extreme sites. Compare against an "
-        "ordinary locus: TP53 gives about 0.04 by this measure."
+        "ordinary locus: TP53 gives 0.025 by this measure, 3 of 120 comparable "
+        "sites in a 6,640 bp block."
     )
 
     out = dict(

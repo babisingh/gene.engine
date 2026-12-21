@@ -50,9 +50,26 @@ def main() -> int:
     check("no site lies outside the block",
           sum(1 for s in a["sites"] if not b0 <= s["pos"] <= b1), 0)
     # The headline figure this fix corrects: 0.442 pooled, 0.047 in-block.
-    frac = a["allele_specific_methylation"]["fraction_of_sites_differing_over_50pct"]
+    # Pinned exactly, not as an inequality, because the tool quotes this figure
+    # and the TP53 control below back to the model in its own docstring and in
+    # how_to_read. Prose that states a measurement has to be held to it: the
+    # docstring drifted to 5.6% and how_to_read still carried the pre-fix
+    # control of 0.04, which is the yardstick it tells the reader to judge by.
+    asm = a["allele_specific_methylation"]
+    check("GNAS in-block comparable sites", asm["comparable_sites"], 234)
+    check("GNAS in-block sites differing over 50 pts",
+          asm["sites_differing_over_50pct"], 11)
     check("GNAS in-block differing fraction is not the pooled artefact",
-          frac < 0.1, True)
+          asm["fraction_of_sites_differing_over_50pct"], 0.047)
+
+    tp53 = tools.allele_specific_methylation(
+        annotation.lookup("TP53")[0].compact, max_sites=1)
+    t = tp53["allele_specific_methylation"]
+    check("TP53 control comparable sites", t["comparable_sites"], 120)
+    check("TP53 control differing fraction, as how_to_read quotes it",
+          t["fraction_of_sites_differing_over_50pct"], 0.025)
+    check("how_to_read quotes the measured control",
+          "0.025" in tp53["how_to_read"], True)
 
     # --- 3. a cytosine modified on half the reads is not reported as zero ---
     # chr20:58,891,647 and five neighbours read 5mC 0.000 and 5hmC 0.000 while

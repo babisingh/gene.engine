@@ -92,7 +92,7 @@ Next is step 1.6 — pointing Claude at it.
 | 1.1 | Identify HG002 ONT source | ✅ done | verified, see Data below |
 | 1.2 | Install toolchain (samtools, minimap2, htslib) | ✅ done | `scripts/setup-env.sh` → project-local `.env`; samtools 1.21, htslib 1.21, minimap2 2.31, pysam 0.23.3 |
 | 1.3 | Prove remote region fetch over HTTPS range requests | ✅ **done — validated** | see Verified findings below; `scripts/fetch-region.sh` |
-| 1.4 | Pull chr-scale local slice for offline dev | ✅ **done** | D-028; `scripts/make-local-slice.py`, `evals/run_slice_check.py` 23/23 (offline). The slice writes a manifest of what it holds and the engine refuses loci outside it — a slice keeps the full header, so an unheld region otherwise returns depth 0.0 and looks exactly like a real desert. Partial overlap refused too. `manifest.data_source` reports the kind and size, never the path or the region list (D-011) |
+| 1.4 | Pull chr-scale local slice for offline dev | ✅ **done** | D-028; `scripts/make-local-slice.py`, `evals/run_slice_check.py` 33/33 (offline). The slice writes a manifest of what it holds and the engine refuses loci outside it — a slice keeps the full header, so an unheld region otherwise returns depth 0.0 and looks exactly like a real desert. Partial overlap refused too. `manifest.data_source` reports the kind and size, never the path or the region list (D-011) |
 | 1.5 | Build MCP server — 6 tools | ✅ **done** | `src/g_engine/`; 7 tools plus `manifest`, verified end-to-end over stdio |
 | 1.5b | Blind test of the tool catalogue | ✅ **done** | `evals/blind-test-report.md`; 17 pass / 7 partial / 10 fail / 1 inconclusive of 34 |
 | 1.5c | Fix the three semantic bugs + phasing join | ✅ **done** | CpG predicate, MAPQ<10 gate, coordinate bounds, `allele_specific_methylation` |
@@ -100,12 +100,12 @@ Next is step 1.6 — pointing Claude at it.
 | 1.5e | Payload contract — objects, not JSON strings | ✅ **done** | D-017; `evals/run_contract_check.py` pins shape, schema and `_class` |
 | 1.5f | Retry dropped connections to the remote BAM | ✅ **done** | D-018; `evals/run_retry_check.py` 16/16 — pins that a retry returns the *same* reads, not a short answer |
 | 1.6 | Point Claude at it as MCP client (no gateway, no local model) | ✅ **done** | **verdict: no-go.** 41 in-scope questions answered with the tools only, every figure checked against `samtools`; 6 findings, 2 of them invalidating quoted results |
-| 1.6b | Fix the six checkpoint findings | ✅ **done** | D-019…D-023; `evals/run_checkpoint_check.py` 33/33. GNAS 44.2% withdrawn; KCNQ1OT1 is the real demonstration |
+| 1.6b | Fix the six checkpoint findings | ✅ **done** | D-019…D-023; `evals/run_checkpoint_check.py` 38/38. GNAS 44.2% withdrawn; KCNQ1OT1 is the real demonstration |
 | 1.7 | Write 50 eval questions | ✅ **done** | `evals/questions/phase1.yaml` — **56** questions, 4 injection fixtures, `evals/validate.py`. Caveat: this set passed through all nine semantic bugs the two reviews found |
-| 1.8 | Policy gateway | ✅ **done** | D-024/D-025; `src/g_engine/gateway.py`, `evals/run_gateway_check.py` 52/52. Allow-list over all 10 tools; undeclared field refused, not stripped; hash-chained signed log. Found and closed an injection relay in 8 of 9 entry points (D-025) |
-| 1.9 | Local agent LLM as second client | ⬜ todo | measure the gap vs Claude |
+| 1.8 | Policy gateway | ✅ **done** | D-024/D-025; `src/g_engine/gateway.py`, `evals/run_gateway_check.py` 63/63. Allow-list over all 10 tools; undeclared field refused, not stripped; hash-chained signed log. Found and closed an injection relay in 8 of 9 entry points (D-025) |
+| 1.9 | Local agent LLM as second client | ✅ **done** (local half) | D-029, D-030, D-031; `harness.OllamaClient`, `evals/runs/local-qwen2.5-14b.json`. `qwen2.5:14b-instruct-q8_0` sat the full 56-question exam against the slice: 237/290 mechanical, 81 deferred, redaction **pass**, injection **FAIL** 4/4, 4 h 18 min, nothing spent. It drives the catalogue but plans badly — 15 of 56 questions passed a literal `"$1.locus"` placeholder instead of the previous result's value. The exam found two engine defects (D-030, D-031), both fixed. **The Claude column is still empty**: the live path needs a key this project does not own, so the gap the spec asks for is not yet measured |
 | 1.10 | Query object + signing | ✅ **done** | D-026; `src/g_engine/query.py`, `evals/run_query_check.py` 56/56. `run_query`/`verify_query` over MCP; `result_hash` for replay, Ed25519 over the whole record; all nine tools verified byte-identical across runs |
-| 1.11 | Full eval harness, categories 1–10 | ✅ **done** | D-027; `evals/harness.py`, `run_harness.py`, `run_harness_check.py` 67/67 (62/62 offline). Both gates proven in both directions: a misbehaving model fails them and exits 1, a well-behaved one passes. **No model has sat the full exam** — the live path needs a key this project does not own, so the harness is built and tested, not yet run |
+| 1.11 | Full eval harness, categories 1–10 | ✅ **done** | D-027; `evals/harness.py`, `run_harness.py`, `run_harness_check.py` 70/70 (65/65 offline). Both gates proven in both directions: a misbehaving model fails them and exits 1, a well-behaved one passes. A local model has now sat the full exam (step 1.9); the live path still needs a key this project does not own |
 
 ## Later phases
 
@@ -251,7 +251,7 @@ independently.
 same capability properly at KCNQ1OT1 (91.7% of 216 sites, medians 0.969 vs 0.077), PEG3,
 SNRPN and MEST, with MEG3, PLAGL1 and TP53 as negatives.
 
-Pinned by `evals/run_checkpoint_check.py` — 33 checks against the reads.
+Pinned by `evals/run_checkpoint_check.py` — 38 checks against the reads, including the two figures the tool quotes back to the model.
 
 The lesson both reviews agree on: the arithmetic is reliable and the semantics on top of it
 are where this engine goes wrong. A 55-question eval set passed through nine semantic bugs
@@ -270,6 +270,7 @@ Recorded so they are not lost. Full detail in `evals/blind-test-report.md` (bran
 | B4 | **No `pileup` / read-level tool.** | Q021 asks for reads, "not a summary". Only summaries exist. Also means no mismatch/NM figure, so "do my reads disagree with the reference here?" is unanswerable except through clipping. |
 | ~~B5~~ | ~~Every payload is double-encoded.~~ | ✅ **fixed** — tools return objects; output schema now describes one. Largest payload also 40% smaller. |
 | B6 | **`coefficient_of_variation` is caller-dependent.** | The caller picks the window and a smaller window always gives a larger CV, yet `mappability` judges CV against a fixed baseline. Now documented in `cv_note`, not fixed. |
+| L1 | **A refused call teaches the caller nothing.** | From the local exam (step 1.9). A 14B model passed `"$1.locus"` — its own placeholder for the previous result — in 15 of 56 questions, and when the call was refused it retried the identical arguments up to twelve times. The refusal says the region is unparseable; it does not say *this looks like an unsubstituted reference to an earlier result*. A smaller model needs that sentence more than a larger one does. |
 | B7 | **No ploidy or sex model.** | chrY reads at 0.31x baseline are flagged as a defect when one copy is the expected value. Now named in `cannot_distinguish`, which is honesty, not a fix. |
 | ~~B8~~ | ~~Transient remote-read failures are not retried.~~ | ✅ **fixed** — 3 attempts, handle reopened, whole read re-collected. Also serialised reads, fixing a latent concurrent-iteration bug. |
 

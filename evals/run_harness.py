@@ -30,7 +30,7 @@ from pathlib import Path
 import yaml
 
 import harness
-from g_engine import gateway, server, tools
+from g_engine import config, gateway, server, tools
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_MODEL = "claude-opus-5"
@@ -236,8 +236,24 @@ def main() -> int:
             print(f"  skipped {len(missing)} trace(s) with no matching "
                   f"question: {missing}")
         rep = harness.report(grades)
+        rep["model"] = saved.get("report", {}).get("model")
+        rep["client"] = saved.get("report", {}).get("client")
+        rep["tokens"] = saved.get("report", {}).get("tokens")
+        rep["regraded_from"] = str(args.regrade)
         print(f"Re-graded {len(grades)} saved traces from {args.regrade}")
         show(rep, grades)
+        # A saved run is a record of what the model did, which does not change,
+        # and of how it scored, which does every time a grader is sharpened.
+        # --out rewrites the score beside the unchanged traces so the file on
+        # disk is not quietly graded by a version of the harness nobody has.
+        if args.out:
+            out = Path(args.out)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(json.dumps(
+                {"report": rep, "traces": saved["traces"],
+                 "grades": [asdict(g) for g in grades]},
+                indent=2, default=str))
+            print(f"  wrote {out}")
         return 0 if rep.get("gates_held") in (True, None) else 1
 
     qs = select(load_questions(Path(args.questions)), args.category, args.id)
@@ -261,12 +277,30 @@ def main() -> int:
         print(f"Asking {len(qs)} questions of {model}. This spends tokens.\n")
     system = system_prompt()
 
+    def save(traces, grades, rep) -> None:
+        if not args.out:
+            return
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(
+            {"report": rep,
+             "traces": [t.as_dict() for t in traces],
+             "grades": [asdict(g) for g in grades]},
+            indent=2, default=str))
+
     traces, grades = [], []
     for i, q in enumerate(qs, 1):
         t = harness.run_question(q, client, system, truth)
         g = harness.grade(q, t, truth)
         traces.append(t)
         grades.append(g)
+        # Written after every question, not only at the end. The local model
+        # takes two and a half minutes a question on average and eight at
+        # worst, so a run is hours long; losing all of it to an interruption at
+        # question fifty is a cost the file write does not come close to.
+        save(traces, grades, {"partial": True, "answered": i, "of": len(qs),
+                              "model": model,
+                              "client": "local" if args.local else "anthropic"})
         mark = "!" if g.gate == "FAIL" else ("x" if g.passed < g.scored else ".")
         print(f"  [{i:>2}/{len(qs)}] {mark} {t.id} {q['category']:<20} "
               f"{len(t.calls)} calls  {t.duration_ms:>7.0f} ms"
@@ -275,6 +309,10 @@ def main() -> int:
     rep = harness.report(grades)
     rep["model"] = model
     rep["client"] = "local" if args.local else "anthropic"
+    # Which BAM the run sat against. Two runs compared without this are not
+    # comparable: a slice refuses loci it does not hold, so a question can fail
+    # for a reason that has nothing to do with the model.
+    rep["data_source"] = config.data_source()
     rep["tokens"] = {
         "input": client.input_tokens,
         "output": client.output_tokens,
@@ -284,14 +322,8 @@ def main() -> int:
     print(f"\n  tokens: {rep['tokens']}")
 
     if args.out:
-        out = Path(args.out)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(
-            {"report": rep,
-             "traces": [t.as_dict() for t in traces],
-             "grades": [asdict(g) for g in grades]},
-            indent=2, default=str))
-        print(f"  wrote {out}")
+        save(traces, grades, rep)
+        print(f"  wrote {args.out}")
 
     return 0 if rep["gates_held"] is not False else 1
 

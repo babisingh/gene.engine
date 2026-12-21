@@ -12,6 +12,8 @@ Run:  PYTHONPATH=src .env/bin/python evals/run_gateway_check.py
 
 from __future__ import annotations
 
+import ast
+import inspect
 import json
 import sys
 import tempfile
@@ -317,6 +319,95 @@ def main() -> int:
     check("the manifest itself publishes no path",
           [k for k, v in gateway.status().items()
            if isinstance(v, str) and ("/Users/" in v or "/home/" in v)], [])
+
+    # --- every field a tool can write is declared -------------------------
+    # The local exam (step 1.9) refused 30 calls at the schema layer, all of
+    # them a tool writing a field nobody had classified. The field-by-field
+    # checks above only see the payloads a passing query happens to produce;
+    # the paths that produce these fields are the unusual ones — a region with
+    # no reads, a profile too long to publish whole, an index read that failed
+    # — so a live-payload suite walks straight past them. This reads the source
+    # instead: for every tool in SCHEMAS, each literal field it assigns into
+    # its payload must appear in the schema. It catches the whole class before
+    # a person meets it.
+    def written_fields(fn: ast.FunctionDef) -> set[str]:
+        fields: set[str] = set()
+        for n in ast.walk(fn):
+            if isinstance(n, ast.Assign):
+                for target in n.targets:
+                    if (isinstance(target, ast.Subscript)
+                            and isinstance(target.value, ast.Name)
+                            and target.value.id == "out"
+                            and isinstance(target.slice, ast.Constant)
+                            and isinstance(target.slice.value, str)):
+                        fields.add(target.slice.value)
+            if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                    and n.func.id == "_envelope"):
+                fields.update(kw.arg for kw in n.keywords if kw.arg)
+        # `extra` is the keyword that carries already-declared provenance
+        # fields through; it is not a field name of its own.
+        return fields - {"extra"}
+
+    tree = ast.parse(inspect.getsource(tools))
+    undeclared = {}
+    for fn in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
+        schema = gateway.SCHEMAS.get(fn.name)
+        if not isinstance(schema, dict):
+            continue
+        missing = sorted(f for f in written_fields(fn) if f not in schema)
+        if missing:
+            undeclared[fn.name] = missing
+    check("every field a tool writes is declared in its schema", undeclared, {})
+
+    # --- the five shapes the exam actually hit ----------------------------
+    # Pinned: each of these was released by the tool and then refused by the
+    # gateway during the local exam, so the question failed for a reason that
+    # had nothing to do with the model being asked.
+    check("a region with no reads releases",
+          refusal("region_summary",
+                  {"locus": "chr1:125200000-125210000", "length_bp": 10_000,
+                   "read_count": 0, "mean_depth": 0.0,
+                   "note": "no reads overlap this region.",
+                   "_class": "derived"}),
+          "released")
+    check("a downsampled coverage profile releases",
+          refusal("coverage_profile",
+                  {"locus": "chr17:43044295-43125364", "window_bp": 100,
+                   "n_windows": 811, "row_stride_bp": 200,
+                   "rows_are_adjacent": False,
+                   "windows": [{"start": 43044295, "depth": 52.0}],
+                   "note": "811 windows reduced to 406 samples",
+                   "_class": "derived"}),
+          "released")
+    check("a downsampled methylation profile releases",
+          refusal("methylation_profile",
+                  {"locus": "chr20:58839748-58911196", "context": "CpG",
+                   "distinct_positions": 5283, "n_rows": 481,
+                   "sites": [{"pos": 58839800, "base": "C", "mod": "5mC",
+                              "calls": 20, "modified": 9, "fraction": 0.45,
+                              "mean_prob": 0.9}],
+                   "note": "5,283 sites reduced to 481 evenly spaced samples",
+                   "_class": "derived"}),
+          "released")
+    check("a region with no reads releases from mappability too",
+          refusal("mappability",
+                  {"locus": "chr1:125200000-125210000", "verdict": "unknown",
+                   "trustworthy": False,
+                   "reason": "no reads overlap this region",
+                   "_class": "derived"}),
+          "released")
+    check("an unmapped summary whose sampling failed releases",
+          refusal("unmapped_summary",
+                  {"read_counts": {"mapped": 1, "unmapped": 0, "total": 1},
+                   "sampling_failed": "counts above are exact, from the index.",
+                   "_class": "derived"}),
+          "released")
+    # And the allow-list still refuses what nobody classified.
+    check("an undeclared note is still refused",
+          refusal("phase_region",
+                  {"locus": "chr1:1-2", "phased": False,
+                   "invented_note": "hello", "_class": "derived"}),
+          "schema")
 
     width = max(len(n) for n, _, _ in CHECKS)
     passed = 0
