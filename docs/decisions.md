@@ -247,3 +247,69 @@ Flags now state what was measured and nothing else. A `cannot_distinguish` list 
 the tool has no model for — ploidy, sex, organelle copy number, copy-number variation — and
 on chrM, chrX and chrY it says outright that the flagged depth is expected. The verdict is
 unchanged; the explanation is now the narrator's to make.
+
+---
+
+### D-015 · Reference composition comes from local UCSC tracks, downloaded once
+**2026-12-21**
+
+The engine could not tell a homozygous deletion from a run of N in GRCh38. Both appear as
+zero coverage, and under principle 5 ("absence is a result") the second reads as the first.
+A blind test found a 90 kb window of zero coverage at chr22:18,243,000-18,333,000 that
+nothing in the catalogue could explain; it is 100% `contig` assembly gap.
+
+Three UCSC hg38 tables, fetched once by `scripts/fetch-reference-tracks.sh`:
+
+| Track | Rows (primary contigs) | On disk | Answers |
+|---|---|---|---|
+| `gap` | 603 | 20 KB | is absent coverage the reference's doing? |
+| `centromeres` | 109 | 4 KB | is this modelled rather than resolved sequence? |
+| `genomicSuperDups` | 64,222 | 4 MB | which paralogue, and at what identity? |
+
+Local and downloaded once, for the same reason as D-011: a per-query reference API would leak
+which regions this person is examining. Small enough that there is no argument for the
+alternative — 4 MB against a 306 GB BAM that is itself never downloaded.
+
+Class is `public`, not `derived`. Nothing in the output comes from the person's reads; it is
+all a fact about GRCh38. This matters for the gateway: reference composition can cross it
+freely, which is what lets a cloud model plan sensibly around a gap without seeing anything
+about the person.
+
+`mappability` consumes the tracks and **narrows its own disclaimers**. Where segmental
+duplication explains low MAPQ and excess depth, it says so and drops the corresponding
+"cannot distinguish" entry. An honest statement of ignorance becomes evasive once the
+information is actually available.
+
+Two things the tracks do not give: the reference *sequence* (so CpG context still comes from
+the reads, D-011) and per-base N-content at finer resolution than a gap record. Both arrive
+with a local FASTA, which is also what Phase 2 needs for a modkit cross-check.
+
+---
+
+### D-016 · Unmapped reads: exact counts from the index, sampled lengths
+**2026-12-21**
+
+A BAM-first engine that cannot see the unmapped reads has no claim to completeness, and the
+README opens with exactly that claim. But the unmapped records sit at the end of a 306 GB
+remote file, so reading all 191,115 of them means streaming the tail over range requests.
+
+Split by what each source can afford:
+
+- **Counts come from the cached `.bai`** — `mapped`, `unmapped`, `nocoordinate` — and are
+  exact and free. 191,115 of 8,346,242 reads, 2.29%, all unplaced.
+- **Lengths come from a bounded traversal** of region `*`, which htslib supports remotely by
+  seeking to the no-coordinate block. 3,000 records in 3.7 s, so the default sample of 5,000
+  is affordable and the ceiling is 50,000.
+
+The sample is declared in the payload (`is_a_sample`, `fraction_of_unmapped_examined`) and in
+`cannot_say`, including that it is in file order rather than random. An undeclared sample
+would be worse than no answer.
+
+The interesting signal is the tail, not the headline. Median unmapped read is 442 bp against
+a mapped N50 near 23 kb: most unmapped reads are simply too short to place and mean nothing.
+But 3.9% of the sample is 10 kb or longer and the longest is 157,933 bp — a long read that
+will not align is novel insertion, sequence absent from GRCh38, or a chimera. Reporting 2.29%
+without that distinction answers the question wrongly while sounding precise.
+
+What it cannot do is say what the sequence *is*. That needs local assembly of the unmapped
+set or a pangenome, both Phase 2, and the tool says so rather than speculating.

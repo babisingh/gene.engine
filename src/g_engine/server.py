@@ -33,6 +33,9 @@ How to use them well:
   the rest of the answer is worth.
 - Call `mappability` before any confident claim about a repetitive or paralogous
   region. If it says unreliable, say so instead of answering.
+- Call `reference_composition` before interpreting absent coverage or odd depth. A
+  gap in GRCh38 and a deletion in this person look identical until you do. It also
+  names the paralogue behind a low-MAPQ region.
 - Call `phase_region` before describing anything as allele-specific, or two variants
   as being on the same or opposite copies.
 - For methylation that differs between the two copies — imprinting, allele-specific
@@ -40,6 +43,9 @@ How to use them well:
   `methylation_profile` separately. They cannot be joined after the fact.
 - A result saying no reads, no heterozygous sites, or "refused" is a real answer.
   Report it. Do not retry with a different region hoping for something better.
+
+"No reads here" is not "deleted here". Those are different claims and only
+`reference_composition` separates them.
 
 Two things these tools will not do for you: they do not know ploidy, sex or
 organelle copy number, so read `cannot_distinguish` before treating a depth flag
@@ -194,6 +200,38 @@ def phase_region(locus: str) -> str:
     a reason when the region has too few heterozygous sites to phase.
     """
     return _run(tools.phase_region, locus=locus)
+
+
+@mcp.tool()
+def reference_composition(locus: str) -> str:
+    """What GRCh38 itself is made of at a locus: gaps, centromere, paralogues.
+
+    Call this whenever coverage is absent or depth is strange, BEFORE saying what
+    it means. Zero coverage over an assembly gap is certain in advance and says
+    nothing about the person; zero coverage over ordinary sequence is a finding.
+    The two are indistinguishable without this call.
+
+    Also names the paralogue behind a low-MAPQ region — SMN1's partner, a
+    pseudogene, a segmental duplication — and its percent identity. Returns
+    public facts about the assembly only; nothing here comes from the person's
+    reads.
+    """
+    return _run(tools.reference_composition, locus=locus)
+
+
+@mcp.tool()
+def unmapped_summary(sample_size: int = 5000) -> str:
+    """The reads that did not align anywhere: how many, and how long.
+
+    Counts are exact, from the index. The length distribution comes from a
+    bounded sample of the unplaced records, and the result says so. Use when
+    asked how complete the alignment is, or whether something might be missing
+    from the reference — a long read that will not align is the interesting
+    case, a short one usually is not.
+
+    Cannot say what the unmapped sequence is; that needs assembly or a pangenome.
+    """
+    return _run(tools.unmapped_summary, sample_size=sample_size)
 
 
 @mcp.tool()

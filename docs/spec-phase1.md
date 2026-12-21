@@ -229,11 +229,12 @@ Privacy classes: **P** public · **D** derived · **I** identifying (never cross
 | `region_summary(locus)` | Depth, read count, length distribution, strand balance, MAPQ distribution | D |
 | `coverage_profile(locus, window)` | Per-window depth array | D |
 | `pileup(locus)` | Per-base base counts and quality | D |
-| `mappability(locus)` | Trust verdict from ambiguous placement (MAPQ < 10), clipping, supplementary alignments, evenness, depth vs baseline; plus `cannot_distinguish` | D |
+| `mappability(locus)` | Trust verdict from ambiguous placement (MAPQ < 10), clipping, supplementary alignments, evenness, depth vs baseline; plus `cannot_distinguish` and, where the reference explains a flag, `reference_explains` | D |
+| `reference_composition(locus)` | Assembly gaps, centromere models, segmental duplications and their paralogues. Separates a GRCh38 gap from a deletion (D-015) | **P** |
 | `read_detail(locus, read_id)` | One read: length, CIGAR summary, tags | D |
 | `read_sequence(locus, read_id)` | Actual bases | **I** |
 | `supplementary_alignments(locus)` | Split/chimeric reads touching this locus | D |
-| `unmapped_summary()` | Count, length distribution, composition of unmapped reads | D |
+| `unmapped_summary(sample_size)` | Exact counts from the index; length distribution from a declared sample. Composition needs assembly/pangenome (D-016) | D |
 | `unmapped_search(query)` | Search unmapped reads for a sequence motif or taxon | D |
 
 ### Variants — derived, not primary
@@ -569,7 +570,7 @@ them. The Ashkenazi trio (HG003, HG004) is in the same release for the Phase 4 f
 3. Pull a chromosome-scale slice locally for offline work
 4. Build the MCP server with six tools only: `resolve_locus`, `region_summary`,
    `coverage_profile`, `mappability`, `methylation_profile`, `phase_region`,
-   `allele_specific_methylation`
+   `allele_specific_methylation`, `reference_composition`, `unmapped_summary`
 5. Point Claude at it as the MCP client — no gateway yet, no local model
 6. Write 50 of the 200 eval questions and see what breaks
 7. Then build the gateway

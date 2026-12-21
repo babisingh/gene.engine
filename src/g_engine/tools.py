@@ -23,7 +23,7 @@ import statistics
 from collections import Counter, defaultdict
 from typing import Callable
 
-from . import annotation, config
+from . import annotation, config, reference
 from .bam import Locus, Reads, RegionError, parse_locus, resolve_bounds
 
 PUBLIC, DERIVED, IDENTIFYING = "public", "derived", "identifying"
@@ -175,9 +175,12 @@ def region_summary(locus: str) -> dict:
             read_count=0,
             mean_depth=0.0,
             note=(
-                "no reads overlap this region. The coordinates are valid, so this "
-                "is a real absence of coverage rather than a bad request — but "
-                "absence of reads is not by itself evidence of a deletion."
+                "no reads overlap this region. The coordinates are valid, so "
+                "this is a real absence of coverage rather than a bad request — "
+                "but absence of reads is not by itself evidence of a deletion. "
+                "Call reference_composition on this locus before saying what it "
+                "means: if GRCh38 carries an assembly gap here, no read could "
+                "have aligned and the absence says nothing about this person."
             ),
             **extra,
         )
@@ -399,6 +402,55 @@ def mappability(locus: str) -> dict:
                          "is expected, so roughly half the autosomal depth is "
                          "normal, not a defect")
 
+    # Some of what this tool cannot work out from reads alone, the reference can
+    # answer outright. Where it does, say so and drop the corresponding
+    # disclaimer — an honest "cannot distinguish" becomes evasive once the
+    # information is actually available.
+    ref_context = None
+    explains: list[str] = []
+    if reference.available():
+        comp = reference.summary(loc)
+        gap_f = comp["assembly_gap"]["fraction"]
+        cent_f = comp["centromere"]["fraction"]
+        sd_f = comp["segmental_duplication"]["fraction"]
+        sd_max = comp["segmental_duplication"]["max_identity"]
+        ref_context = {
+            "assembly_gap_fraction": gap_f,
+            "centromere_fraction": cent_f,
+            "segmental_duplication_fraction": sd_f,
+            "max_paralogue_identity": sd_max,
+            "closest_paralogue": (
+                comp["segmental_duplication"]["paralogues"][0]["partner"]
+                if comp["segmental_duplication"]["paralogues"]
+                else None
+            ),
+        }
+        if sd_f > 0.5 and sd_max:
+            explains.append(
+                f"{sd_f:.0%} of this window is segmental duplication at up to "
+                f"{sd_max:.1%} identity to "
+                f"{ref_context['closest_paralogue']}. Low MAPQ here is the "
+                "aligner choosing between near-identical copies in the "
+                "reference, and excess depth is those copies collapsed — both "
+                "are properties of GRCh38, not of this sequencing run."
+            )
+            cannot = [
+                c for c in cannot
+                if not c.startswith("whether unusual depth is a collapsed repeat")
+            ]
+        if cent_f > 0.5:
+            explains.append(
+                f"{cent_f:.0%} of this window is centromere model sequence. It "
+                "is modelled rather than resolved in GRCh38, so poor alignment "
+                "is expected by construction. T2T-CHM13 resolves it (D-002)."
+            )
+        if gap_f > 0.01:
+            explains.append(
+                f"{gap_f:.0%} of this window is assembly gap, where no read can "
+                "align at all. Metrics above describe only the "
+                f"{comp['resolvable_bp']:,} bp that are not gap."
+            )
+
     return _envelope(
         DERIVED,
         locus=loc.compact,
@@ -415,6 +467,8 @@ def mappability(locus: str) -> dict:
         coverage_cv=round(cv, 3),
         mean_depth=round(mean, 2),
         depth_vs_genome_baseline=round(depth_ratio, 2),
+        reference_context=ref_context,
+        reference_explains=explains or None,
         cannot_distinguish=cannot,
         method=(
             "empirical, from this sample's own reads, with thresholds calibrated "
@@ -1074,6 +1128,227 @@ def allele_specific_methylation(
     return _envelope(DERIVED, **out, **extra)
 
 
+
+# --------------------------------------------------------------------------
+# 8. reference_composition
+# --------------------------------------------------------------------------
+
+def reference_composition(locus: str) -> dict:
+    """What GRCh38 itself is made of here — gaps, centromere, paralogues.
+
+    This is the tool that makes "no reads cover this" interpretable. Absent
+    coverage over an assembly gap is the reference's doing and says nothing
+    about the person; absent coverage over ordinary sequence is a finding about
+    the person. Without this distinction the engine was presenting both in the
+    same shape, and under principle 5 ("absence is a result") a reader had every
+    reason to take a reference gap for a homozygous deletion.
+
+    Everything here is a public fact about the assembly. Nothing is derived from
+    this person's reads, which is why the class is `public` and not `derived`.
+    """
+    loc, extra = _region(locus)
+    comp = reference.summary(loc)
+
+    gap_f = comp["assembly_gap"]["fraction"]
+    cent_f = comp["centromere"]["fraction"]
+    sd_f = comp["segmental_duplication"]["fraction"]
+    sd_max = comp["segmental_duplication"]["max_identity"]
+
+    # What absent reads would mean here. The point of the whole tool.
+    if gap_f >= 0.99:
+        meaning = (
+            "NOTHING about this person. This window is entirely assembly gap — "
+            f"runs of N of type {', '.join(comp['assembly_gap']['types'])}. No "
+            "read can align here, so zero coverage is certain in advance and is "
+            "not evidence of a deletion."
+        )
+    elif gap_f > 0.01:
+        meaning = (
+            f"{gap_f:.1%} of this window is assembly gap, so that much of any "
+            "zero-coverage run is the reference rather than the person. Judge a "
+            "deletion only from the remaining "
+            f"{comp['resolvable_bp']:,} resolvable bp."
+        )
+    else:
+        meaning = (
+            "This window carries no assembly gap, so absent reads would be a "
+            "finding about this person rather than about GRCh38 — subject to "
+            "mappability, which is a separate question."
+        )
+
+    notes = []
+    if cent_f > 0.01:
+        notes.append(
+            f"{cent_f:.1%} of this window is centromere model sequence "
+            f"({', '.join(comp['centromere']['models'][:3])}). It is present as "
+            "sequence but largely modelled rather than resolved, so alignment "
+            "here is unreliable by construction and not because of data quality. "
+            "T2T-CHM13 resolves these (decisions.md D-002)."
+        )
+    if sd_f > 0.01 and sd_max:
+        top = comp["segmental_duplication"]["paralogues"][:1]
+        partner = top[0]["partner"] if top else "elsewhere"
+        notes.append(
+            f"{sd_f:.1%} of this window is segmental duplication, the closest "
+            f"paralogue being {partner} at {sd_max:.1%} identity. An aligner must "
+            "choose between near-identical copies here, which is the mechanism "
+            "behind low MAPQ and behind depth piling up if the copies are "
+            "collapsed in the assembly. This is a property of the reference, not "
+            "of the sequencing."
+        )
+    if not notes:
+        notes.append(
+            "no centromere model and no segmental duplication — ordinary "
+            "reference sequence"
+        )
+
+    return _envelope(
+        PUBLIC,
+        locus=loc.compact,
+        **comp,
+        zero_coverage_would_mean=meaning,
+        notes=notes,
+        source=(
+            "UCSC hg38 gap, centromeres and genomicSuperDups tracks, held "
+            "locally; no per-query lookup leaves the device"
+        ),
+        **extra,
+    )
+
+
+# --------------------------------------------------------------------------
+# 9. unmapped_summary
+# --------------------------------------------------------------------------
+
+# Reading every unmapped record means streaming them all over HTTPS. A bounded
+# sample plus the exact total from the index answers the question at a fraction
+# of the cost, as long as the sampling is declared.
+UNMAPPED_SAMPLE = 5_000
+UNMAPPED_SAMPLE_MAX = 50_000
+
+# A read too short to place is unremarkable. A long read that will not align is
+# the interesting case: novel sequence, a region absent from the reference, or a
+# chimera. This is where that line is drawn.
+UNMAPPED_LONG_BP = 10_000
+
+
+def unmapped_summary(sample_size: int = UNMAPPED_SAMPLE) -> dict:
+    """The reads that did not align anywhere.
+
+    A variant-first platform cannot see these at all, and a BAM-first engine
+    that cannot either has no claim to completeness. The counts are exact, taken
+    from the index; the length distribution is from a bounded sample of the
+    unplaced records, because reading all of them means streaming the tail of a
+    160 GB file over range requests.
+
+    What it cannot do yet: say what the unmapped sequence *is*. That needs either
+    a local assembly of the unmapped set or a pangenome, both Phase 2.
+    """
+    if sample_size < 1:
+        raise RegionError("sample_size must be at least 1")
+    sample_size = min(sample_size, UNMAPPED_SAMPLE_MAX)
+
+    bam = Reads.handle()
+    mapped = bam.mapped
+    unmapped = bam.unmapped
+    nocoord = bam.nocoordinate
+    total = mapped + unmapped
+
+    lengths: list[int] = []
+    with_mods = 0
+    seen = 0
+    truncated = False
+    try:
+        for read in bam.fetch("*"):
+            seen += 1
+            if read.query_length:
+                lengths.append(read.query_length)
+            if read.has_tag("MM"):
+                with_mods += 1
+            if seen >= sample_size:
+                truncated = unmapped > seen
+                break
+    except (ValueError, OSError) as exc:
+        return _envelope(
+            DERIVED,
+            read_counts={
+                "mapped": mapped,
+                "unmapped": unmapped,
+                "unplaced": nocoord,
+                "total": total,
+                "fraction_unmapped": round(unmapped / total, 5) if total else None,
+            },
+            sampling_failed=(
+                f"counts above are exact, from the index. The unplaced records "
+                f"themselves could not be read ({type(exc).__name__}: {exc}), so "
+                "there is no length distribution in this answer."
+            ),
+        )
+
+    out: dict = {
+        "read_counts": {
+            "mapped": mapped,
+            "unmapped": unmapped,
+            "unplaced": nocoord,
+            "total": total,
+            "fraction_unmapped": round(unmapped / total, 5) if total else None,
+        },
+        "counts_are": "exact, from the BAM index — not sampled",
+    }
+
+    if lengths:
+        srt = sorted(lengths)
+        long_reads = [x for x in lengths if x >= UNMAPPED_LONG_BP]
+        out["sample"] = {
+            "reads_examined": seen,
+            "is_a_sample": truncated,
+            "of_total_unmapped": unmapped,
+            "fraction_of_unmapped_examined": round(seen / unmapped, 4)
+            if unmapped
+            else None,
+        }
+        out["unmapped_read_length"] = {
+            "mean": round(statistics.mean(lengths), 1),
+            "median": statistics.median(lengths),
+            "min": srt[0],
+            "max": srt[-1],
+            **_quantiles([float(x) for x in lengths]),
+            "total_bp_in_sample": sum(lengths),
+        }
+        out["long_unmapped_reads"] = {
+            "threshold_bp": UNMAPPED_LONG_BP,
+            "count_in_sample": len(long_reads),
+            "fraction_of_sample": round(len(long_reads) / len(lengths), 4),
+            "longest_bp": srt[-1],
+            "note": (
+                "A short read often has too little sequence to place and is "
+                "unremarkable. A long read that will not align is the "
+                "interesting case — novel insertion, sequence absent from "
+                "GRCh38, or a chimeric molecule. These are the reads a "
+                "pangenome or a local assembly would resolve."
+            ),
+        }
+        out["carry_modification_calls"] = {
+            "count_in_sample": with_mods,
+            "fraction_of_sample": round(with_mods / seen, 4) if seen else None,
+        }
+
+    out["cannot_say"] = [
+        "what the unmapped sequence is — that needs local assembly of the "
+        "unmapped set, or alignment to a pangenome (both Phase 2)",
+        "whether an unmapped read belongs to a specific locus; by definition it "
+        "has no coordinate",
+        "whether the length distribution above holds across all "
+        f"{unmapped:,} unmapped reads — only the first {seen:,} were read, and "
+        "they are in file order, not a random sample",
+    ]
+    out["method"] = (
+        "counts from the .bai index; length distribution from an ordered "
+        "traversal of the unplaced records via region '*'"
+    )
+    return _envelope(DERIVED, **out)
+
+
 TOOLS = {
     "resolve_locus": resolve_locus,
     "region_summary": region_summary,
@@ -1082,4 +1357,6 @@ TOOLS = {
     "methylation_profile": methylation_profile,
     "phase_region": phase_region,
     "allele_specific_methylation": allele_specific_methylation,
+    "reference_composition": reference_composition,
+    "unmapped_summary": unmapped_summary,
 }

@@ -3,13 +3,13 @@
 **Read this first.** Durable status across sessions. Update it in the same turn as the work,
 not at the end of a session.
 
-Last updated: 2026-12-21 (blind test run; three semantic bugs fixed; phasing join built)
+Last updated: 2026-12-21 (blind test fixes; reference composition and unmapped visibility built)
 
 ---
 
 ## Where things stand
 
-The MCP genome server is built and working against the live HG002 BAM. **Seven tools plus
+The MCP genome server is built and working against the live HG002 BAM. **Nine tools plus
 `manifest`**, all answering over stdio. Mappability thresholds recalibrated after the MAPQ
 fix, **9/9** on the regression set.
 
@@ -40,6 +40,25 @@ GNAS: one 17,584 bp block, 1,590 comparable CpG sites, **44.2%** differing by >5
 haplotype medians 0.136 vs 0.857. TP53 control: **3.7%**. That contrast is the thesis of a
 BAM-first engine — no variant list can show it.
 
+Then the two findings that changed what the engine may claim, both now built:
+
+**`reference_composition`** — gaps, centromere models and segmental duplications from local
+UCSC tracks. This is what makes "no reads here" interpretable. The blind test's unexplained
+90 kb zero-coverage run at chr22:18,243,000-18,333,000 is **100% `contig` assembly gap**: no
+read could ever have aligned, and nothing about the person follows from it. Across
+chr22:18-22 Mb, 21 of 22 sampled zero windows are reference gap and one is not — that
+separation is the whole point. It also names paralogues, so SMN1 now returns
+chr5:69,924,951-70,129,737 at **99.87% identity** (the span containing SMN2), which the blind
+test flagged as missing. `mappability` consumes it: where the reference explains a flag, the
+tool now says so instead of disclaiming a cause it can in fact determine.
+
+**`unmapped_summary`** — 191,115 of 8,346,242 reads (2.29%) align nowhere. Counts are exact
+from the index; the length distribution comes from a bounded, declared sample. Median
+unmapped read is 442 bp against a mapped N50 near 23 kb, so most are simply too short to
+place — but 3.9% are ≥10 kb and the longest is 157,933 bp, scaling to roughly 7,500 long
+unmapped reads genome-wide. Until this existed the README's opening claim had no evidence
+behind it.
+
 Next is step 1.6 — pointing Claude at it.
 
 ---
@@ -66,6 +85,7 @@ Next is step 1.6 — pointing Claude at it.
 | 1.5 | Build MCP server — 6 tools | ✅ **done** | `src/g_engine/`; 7 tools plus `manifest`, verified end-to-end over stdio |
 | 1.5b | Blind test of the tool catalogue | ✅ **done** | `evals/blind-test-report.md`; 17 pass / 7 partial / 10 fail / 1 inconclusive of 34 |
 | 1.5c | Fix the three semantic bugs + phasing join | ✅ **done** | CpG predicate, MAPQ<10 gate, coordinate bounds, `allele_specific_methylation` |
+| 1.5d | Reference composition + unmapped visibility | ✅ **done** | `reference_composition`, `unmapped_summary`; local UCSC tracks; `evals/run_reference_check.py` 17/17 |
 | 1.6 | Point Claude at it as MCP client (no gateway, no local model) | ⬜ todo | **the checkpoint — go/no-go on tool design** |
 | 1.7 | Write 50 eval questions | ✅ **done** | `evals/questions/phase1.yaml` — **52** questions, 4 injection fixtures, `evals/validate.py` |
 | 1.8 | Policy gateway | ⬜ todo | after 1.6 passes. Was blocked on the three §3 fixes — a gateway signs what the tools claim, so a quietly-wrong tool becomes a signed wrong answer. Unblocked now. |
@@ -199,8 +219,8 @@ Recorded so they are not lost. Full detail in `evals/blind-test-report.md` (bran
 
 | # | Finding | Why it matters |
 |---|---|---|
-| B1 | **No tool says what the reference is made of at a locus.** | The biggest remaining gap and it is not on the Phase 2 list. Nothing can distinguish a homozygous deletion in this person from N-sequence in GRCh38. Q022 found a 90 kb run of exactly zero coverage at chr22:18,243,000–18,333,000 and the engine cannot say which it is. Q015 is the same hole from the other side. |
-| B2 | **No tool can see unmapped reads at all.** | `unmapped_summary` absent. Until it exists, the README's opening claim — that you can always go back to the BAM — has no evidence behind it. Cheap to build. |
+| ~~B1~~ | ~~No tool says what the reference is made of at a locus.~~ | ✅ **fixed** — `reference_composition`. chr22:18,243,000-18,333,000 is 100% `contig` gap. |
+| ~~B2~~ | ~~No tool can see unmapped reads at all.~~ | ✅ **fixed** — `unmapped_summary`. 191,115 unmapped, 2.29%. |
 | B3 | **No per-base threshold query.** | `region_summary` says `min_depth: 4` for BRCA1; `coverage_profile{window:200}` shows a floor of 27.55x. Both true at their own resolution. "Where does coverage drop below 20x?" has no tool. Partly mitigated by the new `depth_note`. |
 | B4 | **No `pileup` / read-level tool.** | Q021 asks for reads, "not a summary". Only summaries exist. Also means no mismatch/NM figure, so "do my reads disagree with the reference here?" is unanswerable except through clipping. |
 | B5 | **Every payload is double-encoded.** | Tools return `{"result": "<JSON string>"}`; every consumer parses twice. Trivial, but it is in the way of everything. |
@@ -208,8 +228,11 @@ Recorded so they are not lost. Full detail in `evals/blind-test-report.md` (bran
 | B7 | **No ploidy or sex model.** | chrY reads at 0.31x baseline are flagged as a defect when one copy is the expected value. Now named in `cannot_distinguish`, which is honesty, not a fix. |
 | B8 | **Transient remote-read failures are not retried.** | A BGZF read failure against S3 aborted a calibration run mid-way. For a design whose first principle is reading a remote BAM over range requests, one dropped connection should not end a query. |
 
-The §3 fixes are done; these are the ones left. B1 and B2 are the two that
-change what the engine can claim, and both are cheap.
+B1 and B2 are done. What remains (B3–B8) are quality-of-interface problems rather than
+limits on what the engine may claim: no per-base threshold query, no read-level `pileup`,
+double-encoded payloads, a caller-dependent CV, no ploidy model, and no retry on a dropped
+remote read. B5 (double encoding) is the cheapest and is in the way of everything else;
+B8 bit during this session, aborting a calibration run mid-way.
 
 ---
 
@@ -227,6 +250,19 @@ Decisions already made are recorded in `docs/decisions.md`.
 
 ## Local environment
 
-Nothing installed yet. `samtools`, `minimap2`, `aws` all absent; `python3` present at
-`/usr/bin/python3`. Disk: 624 GB free on the project volume — enough for slices and the
-knowledge pack, **not** enough for both flow cells plus a T2T realignment.
+Working. Project-local micromamba env at `.env/` — python 3.11, samtools 1.21, htslib 1.21,
+minimap2 2.31, pysam 0.23.3, plus pyyaml. Nothing installed system-wide.
+
+Local data in `data/` (gitignored, all regenerable):
+
+| Path | What | Size |
+|---|---|---|
+| `data/hg002/index/PAW70337.bam.bai` | cached BAM index — the load-bearing optimisation (D-006) | 47 MB |
+| `data/annotation/genes.tsv` | 28,278 gene coordinates from refGene | 1 MB |
+| `data/annotation/gaps.tsv` | 603 assembly gaps | 20 KB |
+| `data/annotation/centromeres.tsv` | 109 centromere models | 4 KB |
+| `data/annotation/segdups.tsv` | 64,222 segmental duplications with paralogue and identity | 4 MB |
+
+**No BAM is stored locally.** 306 GB across two flow cells stays remote and is read over
+HTTPS range requests. Disk: ~624 GB free — enough for slices, not for both flow cells plus a
+T2T realignment.

@@ -27,6 +27,8 @@ KNOWN_TOOLS = {
     "methylation_profile",
     "phase_region",
     "allele_specific_methylation",
+    "reference_composition",
+    "unmapped_summary",
     "manifest",
 }
 
@@ -37,7 +39,6 @@ FUTURE_TOOLS = {
     "annotate_variant",
     "structural_variants",
     "pileup",
-    "unmapped_summary",
     "ancestry_applicability",
     "model_provenance",
     "evo2_score",
