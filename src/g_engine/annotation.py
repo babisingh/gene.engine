@@ -24,7 +24,7 @@ import csv
 import functools
 
 from . import config
-from .bam import Locus, RegionError
+from .bam import Locus, RegionError, safe_echo
 
 # How much upstream sequence counts as "promoter" when someone asks for one.
 PROMOTER_UPSTREAM = 2000
@@ -75,7 +75,10 @@ def lookup(symbol: str, feature: str = "gene") -> tuple[Locus, dict]:
     if not recs:
         near = [s for s in genes if s.startswith(key[:4])][:8] if len(key) >= 4 else []
         hint = f" Did you mean: {', '.join(sorted(near))}?" if near else ""
-        raise RegionError(f"{symbol!r} is not a gene symbol in refGene.{hint}")
+        raise RegionError(
+            f"{safe_echo(symbol, 'a gene symbol')} is not a gene symbol in "
+            f"refGene.{hint}"
+        )
 
     if len(recs) > 1:
         # Refuse rather than pick. Which copy the caller meant is not knowable
@@ -116,7 +119,8 @@ def lookup(symbol: str, feature: str = "gene") -> tuple[Locus, dict]:
             )
     else:
         raise RegionError(
-            f"unknown feature {feature!r}; this build supports 'gene' and 'promoter'"
+            f"unknown feature {safe_echo(feature, 'a feature name')}; this "
+            "build supports 'gene' and 'promoter'"
         )
 
     provenance = {

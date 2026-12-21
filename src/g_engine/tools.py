@@ -24,7 +24,7 @@ from collections import Counter, defaultdict
 from typing import Callable
 
 from . import annotation, config, reference
-from .bam import Locus, Reads, RegionError, parse_locus, resolve_bounds
+from .bam import Locus, Reads, RegionError, parse_locus, resolve_bounds, safe_echo
 
 PUBLIC, DERIVED, IDENTIFYING = "public", "derived", "identifying"
 
@@ -652,7 +652,8 @@ def _parse_context(context: str) -> tuple[set[str], bool, str]:
     if want in _EVERYTHING:
         return {"A", "C", "G", "T"}, False, "all"
     raise RegionError(
-        f"unknown context {context!r}. Use 'CpG' (cytosines in a CG "
+        f"unknown context {safe_echo(context, 'a context name')}. Use 'CpG' "
+        "(cytosines in a CG "
         "dinucleotide — what people usually mean by methylation), 'any_C' "
         "(every cytosine, all-context), '6mA', or 'all'."
     )

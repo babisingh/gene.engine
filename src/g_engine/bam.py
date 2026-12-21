@@ -28,6 +28,31 @@ log = logging.getLogger("g.engine.bam")
 _REGION_RE = re.compile(r"^(?P<chrom>[\w.]+):(?P<start>[\d,]+)-(?P<end>[\d,]+)$")
 
 
+# Caller input appears in refusal messages, and a refusal is engine-voiced
+# output. Quoting arbitrary input verbatim turns every "that is not a gene
+# symbol" into a relay: a client could put instructions, a sequence or a read
+# name into a gene name and have the engine repeat them inside an authoritative
+# payload. The gateway's pattern layer catches the sequence-shaped cases, but
+# prose passes it, and prose is the useful payload for an injection.
+#
+# So input is echoed only when it is shaped like the thing it was supposed to
+# be. Anything else is described, never repeated. A legitimate typo — "BRCA9",
+# "chr5:1-x" — still comes back quoted, because it fits the shape.
+_ECHOABLE = re.compile(r"^[A-Za-z0-9._:@*+-]{1,64}$")
+
+
+def safe_echo(value: object, expected: str) -> str:
+    """Render caller input for a message, or describe it without relaying it."""
+    text = value if isinstance(value, str) else str(value)
+    if _ECHOABLE.match(text):
+        return repr(text)
+    return (
+        f"a {len(text)}-character value which is not shaped like {expected} "
+        "(the engine does not repeat unrecognised input verbatim, because its "
+        "own output carries more authority than yours does)"
+    )
+
+
 class RegionError(ValueError):
     """A region that cannot be served as asked. Refuse rather than truncate."""
 
@@ -55,7 +80,8 @@ def parse_locus(text: str) -> Locus:
     m = _REGION_RE.match(text.strip())
     if not m:
         raise RegionError(
-            f"could not read {text!r} as a region; expected chrom:start-end"
+            f"could not read {safe_echo(text, 'a region')} as a region; "
+            "expected chrom:start-end"
         )
     chrom = m.group("chrom")
     start = int(m.group("start").replace(",", ""))

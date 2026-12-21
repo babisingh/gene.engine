@@ -41,6 +41,7 @@ PYTHONPATH=src .env/bin/python evals/run_reference_check.py  # track coordinates
 PYTHONPATH=src .env/bin/python evals/run_calibration.py      # mappability, needs network
 PYTHONPATH=src .env/bin/python evals/run_retry_check.py       # dropped-connection recovery
 PYTHONPATH=src .env/bin/python evals/run_checkpoint_check.py # checkpoint 1.6 fixes, needs network
+PYTHONPATH=src .env/bin/python evals/run_gateway_check.py    # egress policy, needs network
 .env/bin/python evals/run_contract_check.py                  # payload shape over a live MCP session
 ```
 
@@ -54,9 +55,37 @@ PYTHONPATH=src .env/bin/python evals/run_checkpoint_check.py # checkpoint 1.6 fi
 6. The reference is not the truth
 7. Nothing is hidden while exploring
 
+## What leaves the device
+
+Nothing, unless a field with that exact name is declared in `gateway.SCHEMAS` with a privacy
+class of `public` or `derived`. An undeclared field is **refused, not stripped** — the query
+fails loudly and says which field, never what it contained.
+
+No schema declares an `identifying` field. There is no slot a read, a read name, a base call
+or a haplotype sequence could travel through, so the guarantee is structural rather than a
+classifier noticing one in time. `identifying` is a ceiling, not a setting: consent does not
+create an outbound path for it.
+
+```
+  tool payload ──> schema allow-list ──> pattern backstop ──> rate/volume caps ──> out
+                   (the real guard)      (should never fire)   (a slow leak is a leak)
+                          │                      │                     │
+                          └──────────── append-only signed log ────────┘
+```
+
+The log is hash-chained and signed with a device-local key; `gateway.verify_log()` re-walks it
+and names the line if an entry was edited or removed. It records every outbound field's name,
+class and size — and no value. It is also the demo: a running account of exactly what left the
+box, beside the genome that didn't.
+
+Not built yet, and said so in the manifest rather than left to be discovered: the classifier
+backstop (Phase 2, needs the local model), decoy bundling for rare-variant lookups, and the
+process separation of spec §5 — today the gateway is a module inside the MCP server, not a
+separate networked process, so a bug in the server could bypass it.
+
 ## Status
 
-**Phase 1 built, checkpointed twice.** Nine tools plus `manifest` over MCP, answering against
+**Phase 1 complete through the policy gateway, checkpointed twice.** Nine tools plus `manifest` over MCP, answering against
 the live HG002 BAM with no local copy of it. Two independent reviews — a blind test and the
 step 1.6 checkpoint — found nine semantic bugs between them, all fixed and pinned by
 regression tests. The checkpoint returned **no-go** and was right to: two of its findings

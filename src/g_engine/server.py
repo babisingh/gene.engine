@@ -1,10 +1,14 @@
 """MCP server exposing the genome tools.
 
-Phase 1 deliberately has no policy gateway: this server is pointed straight at
-Claude so the *tool design* can be judged before any privacy machinery is built
-(spec §16, step 5 — the go/no-go checkpoint). The gateway arrives in step 1.8,
-and this server does not change when it does; it simply stops being reachable
-from outside.
+Every tool payload leaves through `gateway.release()` and nothing else does —
+see gateway.py for the allow-list and why an undeclared field is refused rather
+than stripped. `_release` below is the single egress point in this process.
+
+That is weaker than spec §5, which puts the gateway in its own networked process
+with the data plane airgapped behind it. Today Claude reaches this server
+directly over stdio, so a bug in *this* file could bypass the module a process
+boundary would have stopped. Recorded as such in decisions.md (D-024) rather
+than described as finished.
 
 Run:  .env/bin/python -m g_engine.server
 """
@@ -17,7 +21,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from . import annotation, config, tools
+from . import annotation, config, gateway, tools
 from .bam import Reads, RegionError
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -99,13 +103,41 @@ def _run(fn, **kwargs) -> dict:
     or "that gene does not exist" is information the model should relay, not an
     exception that makes it retry blindly.
     """
+    name = getattr(fn, "__name__", "unknown")
     try:
-        return _jsonable(fn(**kwargs))
+        payload = _jsonable(fn(**kwargs))
     except RegionError as exc:
-        return {"refused": str(exc), "_class": "public"}
+        payload = {"refused": str(exc), "_class": "public"}
     except Exception as exc:  # noqa: BLE001
         log.exception("tool failed")
-        return {"error": f"{type(exc).__name__}: {exc}", "_class": "public"}
+        payload = {"error": f"{type(exc).__name__}: {exc}", "_class": "public"}
+    return _release(name, payload)
+
+
+def _release(name: str, payload: dict) -> dict:
+    """Everything a tool produces leaves through the gateway or not at all.
+
+    This is the single egress point in the process. A refusal here is not a
+    failure of the query — it means a field was returned that nobody has
+    classified, and the honest answer is to say so rather than to ship it and
+    find out later.
+    """
+    try:
+        return gateway.release(name, payload)
+    except gateway.GatewayRefusal as exc:
+        log.error("gateway refused %s at the %s layer: %s", name, exc.layer, exc.reason)
+        # Built here, not gated again: it carries no field values by
+        # construction, only paths and the reason.
+        return {
+            "refused_by_gateway": exc.reason,
+            "layer": exc.layer,
+            "detail": exc.detail,
+            "note": (
+                "the measurement may have succeeded; what failed is the policy "
+                "check on what may leave the device. Nothing was sent."
+            ),
+            "_class": "public",
+        }
 
 
 @mcp.tool()
@@ -270,9 +302,12 @@ def manifest() -> dict[str, Any]:
 
     Call when asked how a result was produced, or whether it can be reproduced.
     """
-    return _jsonable(
+    return _release(
+        "manifest",
+        _jsonable(
         {
             **config.MANIFEST,
+            "gateway": gateway.status(),
             "genes_in_annotation": annotation.gene_count(),
             "annotation_source": "UCSC refGene (hg38)",
             "max_region_bp": config.MAX_REGION_BP,
@@ -301,6 +336,7 @@ def manifest() -> dict[str, Any]:
             ),
             "_class": "public",
         }
+        ),
     )
 
 

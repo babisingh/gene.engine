@@ -113,3 +113,9 @@ MAPPABILITY_THRESHOLDS = {
     "paralogue_identity_caution": 0.96,
     "paralogue_identity_strong": 0.995,
 }
+
+# Policy gateway (spec §8). The log is deliberately inside data/, which is
+# gitignored: it records which regions of their own genome this person looked
+# at, which is sensitive even though no sequence appears in it.
+GATEWAY_LOG = DATA / "gateway" / "egress.jsonl"
+GATEWAY_KEY = DATA / "gateway" / "device.key"
