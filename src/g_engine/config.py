@@ -119,3 +119,5 @@ MAPPABILITY_THRESHOLDS = {
 # at, which is sensitive even though no sequence appears in it.
 GATEWAY_LOG = DATA / "gateway" / "egress.jsonl"
 GATEWAY_KEY = DATA / "gateway" / "device.key"
+SIGNING_KEY = DATA / "gateway" / "signing.key"
+SIGNING_PUB = DATA / "gateway" / "signing.pub"

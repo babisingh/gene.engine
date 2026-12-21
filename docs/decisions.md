@@ -648,3 +648,61 @@ The help this engine is proud of is untouched: `BRCA9` fits the shape, so it sti
 quoted with "Did you mean: BRCA1, BRCA2?". The rule only bites on input that could not have
 been a real symbol or locus in the first place.
 
+---
+
+### D-026 · A query object carries two guarantees, not one
+**2026-12-21**
+
+Step 1.10, spec §7, principle 4 — "every answer is a reproducible object. A query is a
+readable, editable, re-runnable, signed artifact, not a chat message." `run_query` takes a
+plan — steps of tool plus args, where an argument may reference an earlier step as
+`$1.locus` or `$2.block.span`, the same notation the eval gold plans already use — runs it,
+and returns one object.
+
+**The two guarantees are deliberately separate.**
+
+- `result_hash` is sha256 over the deterministic part only: plan, manifest, results. Re-run
+  the plan later and compare this one value.
+- `signature` is Ed25519 over the whole record, timestamps and timings included.
+
+Collapsing them would force a choice. Sign only the answer and the record of *when* it was
+produced is forgeable; hash everything and a replay a year later can never match, which
+destroys the re-analysis feature that is the point. Kept apart, editing a measurement breaks
+both, while editing the timestamp breaks the signature and leaves `result_hash` intact — the
+honest report in each case, and pinned by test.
+
+**Reproducibility is measured, not claimed.** Every tool was run twice and compared
+byte-for-byte before any of this was built; all nine are identical, `unmapped_summary`'s
+sampling included, because the sample is the first N records in BAM order. The suite re-checks
+all nine, because the moment one stops being deterministic `result_hash` means nothing and
+replay is theatre. This is the sort of claim the 1.6 checkpoint caught twice, so it is tested
+first and asserted second.
+
+What follows is that the **manifest must hold nothing volatile**. Retry counts, egress totals
+and timings belong to one execution, not to the answer, so they sit on the object outside the
+hash. A test asserts each of them is absent from the hashed document. What *is* pinned: the
+BAM, reference, basecall and modbase models, a sha256 over the engine's own source — git is
+not available on a device in someone's hand, and the question a year from now is whether the
+code that produced an answer is the code running now — a sha256 over the gene table, whether
+the reference tracks were present, and every threshold.
+
+**Ed25519 rather than the egress log's HMAC.** §12 wants a counsellor to verify a finding, and
+an HMAC would mean handing them the key that forges it. The public half is written beside the
+private one, and `verify()` takes a key as an argument so it runs anywhere: the PEM and the
+JSON are all an auditor needs.
+
+The manifest carries the key as `ed25519:<base64>` on one line rather than as a PEM, because
+the gateway refuses control characters in any released field and a PEM is multi-line. The
+backstop caught that on the first run. Narrowing the rule for one field would have been the
+wrong trade — no other legitimate field contains a newline — so the key got a single-line form
+instead and `verify()` accepts either.
+
+**The gateway does not trust a query object's results because they were released once.** They
+are whole tool payloads, and declaring that field with a wildcard would put a hole straight
+through the allow-list. So `release_query` re-validates each result against *its own tool's*
+schema and declares the wrapper separately; the suite smuggles an undeclared field and a
+sequence into a result and both are caught.
+
+A step that refuses stops the plan rather than feeding a refusal into the next step's
+arguments — `$1.locus` where step 1 refused is a bug waiting to be reported as a finding.
+

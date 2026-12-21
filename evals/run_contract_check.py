@@ -48,6 +48,16 @@ CALLS: dict[str, dict] = {
     "reference_composition": {"locus": "chr17:7668402-7670000"},
     "unmapped_summary": {"sample_size": 50},
     "manifest": {},
+    "run_query": {
+        "plan": [
+            {"tool": "resolve_locus", "args": {"gene": "TP53"}},
+            {"tool": "reference_composition", "args": {"locus": "$1.locus"}},
+        ],
+        "asked": "what does the reference look like across TP53?",
+    },
+    # A minimal object: this checks the payload contract, not the verdict.
+    "verify_query": {"query_object": {"id": "q_contract", "plan": [],
+                                      "results": [], "manifest": {}}},
 }
 
 # Refusals, which must still arrive as ordinary results.

@@ -361,6 +361,18 @@ SCHEMAS: dict[str, dict] = {
         "cannot_say": [PUBLIC],
         "method": PUBLIC,
     },
+    "verify_query": {
+        "_class": PUBLIC,
+        "refused": PUBLIC,
+        "error": PUBLIC,
+        "id": PUBLIC,
+        "result_hash": PUBLIC,
+        "result_hash_matches": PUBLIC,
+        "signed": PUBLIC,
+        "signature_valid": PUBLIC,
+        "why": PUBLIC,
+        "verdict": PUBLIC,
+    },
     "manifest": {
         "sample": PUBLIC,
         "reference": PUBLIC,
@@ -375,6 +387,8 @@ SCHEMAS: dict[str, dict] = {
         "limits_note": PUBLIC,
         "transient_read_retries": PUBLIC,
         "retries_note": PUBLIC,
+        "signing_public_key": PUBLIC,
+        "signing_note": PUBLIC,
         # The gateway describing itself. Counts are about this process's own
         # activity, not about the genome.
         "gateway": {
@@ -768,3 +782,162 @@ def status() -> dict:
             "contents. Verify with gateway.verify_log()."
         ),
     }
+
+# --------------------------------------------------------------------------
+# Query objects (spec §7).
+#
+# A query object carries whole tool payloads inside `results`. Declaring that
+# field with a wildcard would put a hole straight through the allow-list, so
+# instead each result is re-validated against *its own tool's* schema — the
+# walk is deterministic and costs nothing — and the wrapper around them is
+# declared here. Nothing is trusted because it was released once already.
+# --------------------------------------------------------------------------
+
+_EGRESS_ROW = {
+    "step": PUBLIC,
+    "tool": PUBLIC,
+    "class": PUBLIC,
+    "bytes": PUBLIC,
+    "fields": [PUBLIC],
+}
+
+_PLAN_STEP = {"step": PUBLIC, "tool": PUBLIC, "args": {ANY: PUBLIC}}
+
+QUERY_WRAPPER = {
+    "_class": PUBLIC,
+    "refused": PUBLIC,
+    "error": PUBLIC,
+    "id": PUBLIC,
+    "asked": PUBLIC,
+    "plan": [_PLAN_STEP],
+    "steps": [
+        {
+            "step": PUBLIC,
+            "tool": PUBLIC,
+            "args": {ANY: PUBLIC},
+            "args_resolved": {ANY: PUBLIC},
+            "released": PUBLIC,
+            "refused": PUBLIC,
+            "took_ms": PUBLIC,
+        }
+    ],
+    "verify_query": {
+        "_class": PUBLIC,
+        "refused": PUBLIC,
+        "error": PUBLIC,
+        "id": PUBLIC,
+        "result_hash": PUBLIC,
+        "result_hash_matches": PUBLIC,
+        "signed": PUBLIC,
+        "signature_valid": PUBLIC,
+        "why": PUBLIC,
+        "verdict": PUBLIC,
+    },
+    "manifest": {
+        "sample": PUBLIC,
+        "reference": PUBLIC,
+        "basecall_model": PUBLIC,
+        "modbase_model": PUBLIC,
+        "source": PUBLIC,
+        "bam": PUBLIC,
+        "engine_sha256": PUBLIC,
+        "annotation": {ANY: PUBLIC},
+        "reference_tracks_present": PUBLIC,
+        "thresholds": {ANY: {ANY: PUBLIC}},
+        "limits": {ANY: PUBLIC},
+    },
+    "planner": {ANY: PUBLIC},
+    "executed_at": PUBLIC,
+    "duration_ms": PUBLIC,
+    "egress": [_EGRESS_ROW],
+    "egress_bytes_total": PUBLIC,
+    "transient_read_retries_during_run": PUBLIC,
+    "stopped_at_step": PUBLIC,
+    "result_hash": PUBLIC,
+    "result_hash_covers": [PUBLIC],
+    "reproducibility": PUBLIC,
+    "signature": PUBLIC,
+    "public_key_sha256": PUBLIC,
+}
+
+# What a gateway refusal looks like when it is a step's result.
+_REFUSAL = {
+    "_class": PUBLIC,
+    "refused": PUBLIC,
+    "refused_by_gateway": PUBLIC,
+    "layer": PUBLIC,
+    "detail": {ANY: PUBLIC},
+    "note": PUBLIC,
+    "error": PUBLIC,
+}
+
+
+def release_query(obj: dict) -> dict:
+    """Release a query object: wrapper by schema, results by their own tools."""
+    if not isinstance(obj, dict):
+        raise GatewayRefusal(
+            "a query object is an object", layer="schema", detail={}
+        )
+    plan = obj.get("plan") or []
+    results = obj.get("results") or []
+    if len(results) > len(plan):
+        raise GatewayRefusal(
+            f"the object carries {len(results)} results for {len(plan)} planned "
+            "steps, so at least one cannot be attributed to a tool and cannot "
+            "be classified",
+            layer="schema",
+            detail={"results": len(results), "plan": len(plan)},
+        )
+
+    seen: list[tuple[str, str]] = []
+    for step, result in zip(plan, results):
+        tool = step.get("tool") if isinstance(step, dict) else None
+        schema = SCHEMAS.get(tool)
+        if schema is None:
+            raise GatewayRefusal(
+                f"step {step.get('step') if isinstance(step, dict) else '?'} "
+                "names a tool with no gateway schema, so its result cannot "
+                "leave inside a query object either",
+                layer="schema",
+                detail={"tool": tool},
+            )
+        if isinstance(result, dict) and "refused_by_gateway" in result:
+            _walk(result, _REFUSAL, f"results[{step.get('step')}]", seen)
+        else:
+            _walk(result, schema, f"results[{step.get('step')}]", seen)
+
+    wrapper = {k: v for k, v in obj.items() if k != "results"}
+    _walk(wrapper, QUERY_WRAPPER, "query", seen)
+
+    worst = max((_ORDER[c] for _, c in seen), default=0)
+    if worst > _ORDER[EGRESS_CEILING]:
+        raise GatewayRefusal(
+            "a query object carries a field above the egress ceiling",
+            layer="class_ceiling",
+            detail={"paths": [p for p, c in seen
+                              if _ORDER[c] > _ORDER[EGRESS_CEILING]][:10]},
+        )
+
+    _pattern_check(obj)
+    size = len(json.dumps(obj, default=str))
+    _meter.admit(size)
+    _meter.released += 1
+    counts: dict[str, int] = {}
+    for _, c in seen:
+        counts[c] = counts.get(c, 0) + 1
+    _append(
+        {
+            "ts": time.time(),
+            "tool": "query_object",
+            "decision": "released",
+            "bytes": size,
+            "fields": len(seen),
+            "classes": counts,
+            "highest_class": next(c for c, i in _ORDER.items() if i == worst),
+            "query_id": obj.get("id"),
+            "result_hash": obj.get("result_hash"),
+            "steps": [s.get("tool") for s in plan if isinstance(s, dict)],
+        }
+    )
+    return obj
+

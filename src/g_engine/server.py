@@ -21,7 +21,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from . import annotation, config, gateway, tools
+from . import annotation, config, gateway, query, tools
 from .bam import Reads, RegionError
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -33,6 +33,12 @@ source of truth; there is no variant list standing in front of them.
 
 How to use them well:
 
+- When a question takes more than one step, send the whole plan to `run_query`
+  instead of calling tools one at a time. What comes back is one signed object
+  carrying the plan, every answer, what the engine was reading, and a
+  `result_hash` the person can re-run in a year and diff. An argument may
+  reference an earlier step as `"$1.locus"`. A single-step question does not
+  need it.
 - Resolve a gene to coordinates first, then ask about the locus. If `resolve_locus`
   refuses because refGene places the symbol at several loci, do not retry it with
   the same name: the symbol genuinely does not identify one region. Use the
@@ -297,6 +303,68 @@ def unmapped_summary(sample_size: int = 5000) -> dict[str, Any]:
 
 
 @mcp.tool()
+def run_query(plan: list[dict[str, Any]], asked: str | None = None) -> dict[str, Any]:
+    """Run a multi-step plan and return it as one signed, re-runnable object.
+
+    `plan` is a list of steps, each `{"tool": ..., "args": {...}}`. An argument
+    may reference an earlier step's output as `"$1.locus"` or `"$2.block.span"`,
+    so a plan reads as a plan rather than as coordinates copied by hand.
+
+    Prefer this to calling tools one by one when the question takes more than
+    one step. What comes back carries the plan, every answer, what the engine
+    was reading, what left the device, a `result_hash` over the deterministic
+    part, and an Ed25519 signature over the whole record. Re-run the same plan
+    later and compare `result_hash`: equal means the same answer, different
+    means an input moved and the manifest says which.
+
+    A step that refuses stops the plan rather than feeding a refusal into the
+    next step's arguments. That is a result, not an error — read it and say so.
+    """
+    try:
+        obj = query.run(plan, asked=asked)
+    except query.PlanError as exc:
+        return {"refused": str(exc), "_class": "public"}
+    except Exception as exc:  # noqa: BLE001
+        log.exception("query failed")
+        return {"error": f"{type(exc).__name__}: {exc}", "_class": "public"}
+    obj["_class"] = "derived"
+    try:
+        return gateway.release_query(obj)
+    except gateway.GatewayRefusal as exc:
+        log.error("gateway refused a query object: %s", exc.reason)
+        return {
+            "refused_by_gateway": exc.reason,
+            "layer": exc.layer,
+            "detail": exc.detail,
+            "_class": "public",
+        }
+
+
+@mcp.tool()
+def verify_query(query_object: dict[str, Any]) -> dict[str, Any]:
+    """Check a query object's signature and recompute its result hash.
+
+    Answers two separate questions. `result_hash_matches` says the answers
+    still match the plan and manifest they were recorded with.
+    `signature_valid` says the whole record — timings and timestamps included —
+    has not been edited since this device signed it. A tampered timestamp
+    breaks the signature while leaving the result hash intact, which is the
+    intended distinction, not a contradiction.
+    """
+    try:
+        out = query.verify(query_object)
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"{type(exc).__name__}: {exc}", "_class": "public"}
+    out["verdict"] = (
+        "intact"
+        if out.get("signature_valid") and out.get("result_hash_matches")
+        else "do not rely on this record"
+    )
+    out["_class"] = "public"
+    return _release("verify_query", out)
+
+
+@mcp.tool()
 def manifest() -> dict[str, Any]:
     """What this engine is reading: sample, reference, basecaller, annotation.
 
@@ -320,6 +388,14 @@ def manifest() -> dict[str, Any]:
                 "far above baseline — centromeres, satellite arrays, collapsed "
                 "repeats — which is exactly where a wide request is most likely "
                 "to be made. A refusal names a span that would fit."
+            ),
+            "signing_public_key": query.public_key_line(),
+            "signing_note": (
+                "query objects from run_query are signed with this device's "
+                "Ed25519 key. Anyone holding this public key can verify one "
+                "without the device — that is why it is asymmetric and the "
+                "egress log's HMAC is not. data/gateway/signing.pub "
+                "holds the same key as a PEM."
             ),
             "transient_read_retries": Reads.stats()["transient_read_retries"],
             "retries_note": (

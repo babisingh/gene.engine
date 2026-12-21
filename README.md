@@ -42,6 +42,7 @@ PYTHONPATH=src .env/bin/python evals/run_calibration.py      # mappability, need
 PYTHONPATH=src .env/bin/python evals/run_retry_check.py       # dropped-connection recovery
 PYTHONPATH=src .env/bin/python evals/run_checkpoint_check.py # checkpoint 1.6 fixes, needs network
 PYTHONPATH=src .env/bin/python evals/run_gateway_check.py    # egress policy, needs network
+PYTHONPATH=src .env/bin/python evals/run_query_check.py      # signed query objects, needs network
 .env/bin/python evals/run_contract_check.py                  # payload shape over a live MCP session
 ```
 
@@ -54,6 +55,28 @@ PYTHONPATH=src .env/bin/python evals/run_gateway_check.py    # egress policy, ne
 5. Absence is a result
 6. The reference is not the truth
 7. Nothing is hidden while exploring
+
+## Every answer is a signed object
+
+`run_query` takes a plan rather than a single call:
+
+```json
+[{"tool": "resolve_locus", "args": {"gene": "MLH1", "feature": "promoter"}},
+ {"tool": "region_summary", "args": {"locus": "$1.locus"}},
+ {"tool": "methylation_profile", "args": {"locus": "$1.locus", "context": "CpG"}}]
+```
+
+What comes back carries the plan, every answer, what the engine was reading when it answered,
+what left the device, and two separate guarantees. `result_hash` covers the deterministic part
+— plan, manifest, results — so the same plan re-run in a year produces the same value unless
+an input moved, and the manifest says which moved. `signature` is Ed25519 over the whole
+record including timings, so the artifact cannot be edited afterwards. Editing a measurement
+breaks both; editing the timestamp breaks the signature and leaves `result_hash` intact.
+
+That only means something if the engine is deterministic, so all nine tools are checked
+byte-for-byte across runs rather than assumed to be. The signing key is asymmetric, not the
+HMAC the egress log uses, because a counsellor should be able to verify a finding without
+being handed the key that forges it.
 
 ## What leaves the device
 

@@ -274,9 +274,21 @@ def main() -> int:
     check("status names the unbuilt layers", len(st["layers_not_built"]), 3)
     check("status admits there is no process separation",
           any("process separation" in x for x in st["layers_not_built"]), True)
-    check("every tool has a schema",
-          sorted(gateway.SCHEMAS) == sorted(list(tools.TOOLS) + ["manifest"]),
-          True)
+    # Tools live in two places: the measurement tools in tools.TOOLS, and the
+    # ones the server defines itself (manifest, and the query-object pair).
+    # Every one of them needs a schema or it cannot answer at all.
+    # Tools live in two places: the measurement tools in tools.TOOLS, and the
+    # ones the server defines itself. Every one needs a declaration somewhere
+    # or it cannot answer at all. run_query is the exception by design — its
+    # payload wraps whole tool results, so it goes through release_query and
+    # QUERY_WRAPPER rather than through SCHEMAS.
+    check("every tool but run_query has a SCHEMAS entry",
+          sorted(set(gateway.SCHEMAS)),
+          sorted(set(tools.TOOLS) | {"manifest", "verify_query"}))
+    check("run_query is declared instead by QUERY_WRAPPER",
+          ("run_query" in gateway.SCHEMAS,
+           bool(gateway.QUERY_WRAPPER) and callable(gateway.release_query)),
+          (False, True))
 
     width = max(len(n) for n, _, _ in CHECKS)
     passed = 0
