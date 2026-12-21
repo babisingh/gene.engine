@@ -313,3 +313,41 @@ without that distinction answers the question wrongly while sounding precise.
 
 What it cannot do is say what the sequence *is*. That needs local assembly of the unmapped
 set or a pangenome, both Phase 2, and the tool says so rather than speculating.
+
+---
+
+### D-017 · Tool results are objects, and the output schema says so
+**2026-12-21**
+
+Every tool returned `{"result": "<JSON string>"}`, so each consumer parsed twice. The cause
+was one annotation: the MCP tool functions were typed `-> str` and returned
+`json.dumps(...)`, so the SDK derived an output schema of
+`{"result": {"type": "string"}}` and shipped the payload nested inside it.
+
+The schema was the worse half. It advertised that every tool returns a *string* when each one
+returns a genome analysis, which is exactly the kind of quiet misdescription this engine is
+supposed to avoid — the catalogue is the contract a planner reads before calling anything.
+
+Tools now return `dict[str, Any]` and the SDK derives
+`{"type": "object", "additionalProperties": true}`, populating `structured_content` with the
+real object. Verified over a live session: not double-encoded, parses in one, schema is an
+object, and `_class` survives on all ten.
+
+**The open schema is deliberate, not laziness.** Every tool has two legitimate shapes — its
+result and `{"refused": ...}` — and a strict per-tool schema would make every honest refusal
+schema-invalid. Refusals are a load-bearing part of this design (principle 5), so the schema
+has to admit them. Per-tool models are worth revisiting only once the payloads stop moving,
+and they have not.
+
+`_jsonable` round-trips each payload through `json.dumps(default=str)` before returning it.
+A recursive type walk would be tidier, but the round-trip means an unexpected type out of
+pysam or `statistics` degrades to a string instead of failing the whole call, and it costs
+under a millisecond against the ~5 s a remote fetch takes.
+
+Side effect worth having: dropping `indent=2` cut the largest payload 40% (38,751 → 23,359
+characters for a CpG methylation profile). With the CpG fix and `summary_only`, the profile
+the blind test measured at 77 KB is now 23 KB, or 913 bytes when only the summary is wanted.
+That is agent-loop budget, not cosmetics.
+
+Pinned by `evals/run_contract_check.py`, which also pins that a refusal arrives with
+`is_error` false — a refusal is an answer, not a transport failure.

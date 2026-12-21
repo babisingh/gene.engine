@@ -39,6 +39,7 @@ Checks:
 PYTHONPATH=src .env/bin/python evals/validate.py             # eval set well-formed
 PYTHONPATH=src .env/bin/python evals/run_reference_check.py  # track coordinates (offline)
 PYTHONPATH=src .env/bin/python evals/run_calibration.py      # mappability, needs network
+.env/bin/python evals/run_contract_check.py                  # payload shape over a live MCP session
 ```
 
 ## Principles

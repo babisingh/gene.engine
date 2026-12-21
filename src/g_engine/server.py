@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
@@ -60,28 +61,45 @@ diagnose; findings worth acting on belong with a genetic counsellor.
 mcp = MCPServer("g.engine", instructions=INSTRUCTIONS)
 
 
-def _run(fn, **kwargs) -> str:
-    """Call a tool and serialise it, turning refusals into readable answers.
+def _jsonable(payload: dict) -> dict:
+    """Normalise a payload to JSON-safe types.
+
+    A round-trip rather than a recursive walk, deliberately: `default=str`
+    catches anything pysam or statistics hands back that json cannot encode,
+    and doing it here means a surprising type degrades to a string instead of
+    failing the whole call. On a 77 KB payload this costs under a millisecond,
+    against the ~5 s the remote BAM fetch costs.
+    """
+    return json.loads(json.dumps(payload, default=str))
+
+
+def _run(fn, **kwargs) -> dict:
+    """Call a tool and return its result as an object.
+
+    Returns a dict, not a JSON string. Annotating these tools `-> str` made the
+    SDK derive an output schema of `{"result": {"type": "string"}}` and ship
+    `structured_content` as `{"result": "<JSON string>"}`, so every consumer had
+    to parse twice and the advertised schema claimed the tool returned a string
+    when it returns a genome analysis. Returning the object fixes the payload and
+    the schema together.
 
     A RegionError is a legitimate result, not a crash: "this region is too big"
     or "that gene does not exist" is information the model should relay, not an
     exception that makes it retry blindly.
     """
     try:
-        return json.dumps(fn(**kwargs), indent=2, default=str)
+        return _jsonable(fn(**kwargs))
     except RegionError as exc:
-        return json.dumps({"refused": str(exc), "_class": "public"}, indent=2)
+        return {"refused": str(exc), "_class": "public"}
     except Exception as exc:  # noqa: BLE001
         log.exception("tool failed")
-        return json.dumps(
-            {"error": f"{type(exc).__name__}: {exc}", "_class": "public"}, indent=2
-        )
+        return {"error": f"{type(exc).__name__}: {exc}", "_class": "public"}
 
 
 @mcp.tool()
 def resolve_locus(
     gene: str | None = None, feature: str = "gene", region: str | None = None
-) -> str:
+) -> dict[str, Any]:
     """Resolve a gene symbol or region string to genomic coordinates.
 
     Call this first whenever a question names a gene. `feature` may be "gene"
@@ -92,7 +110,7 @@ def resolve_locus(
 
 
 @mcp.tool()
-def region_summary(locus: str) -> str:
+def region_summary(locus: str) -> dict[str, Any]:
     """Summarise the reads over a region: depth, read lengths, MAPQ, strand balance.
 
     The right first call for almost any question about a place in the genome.
@@ -103,7 +121,7 @@ def region_summary(locus: str) -> str:
 
 
 @mcp.tool()
-def coverage_profile(locus: str, window: int = 100) -> str:
+def coverage_profile(locus: str, window: int = 100) -> dict[str, Any]:
     """Sequencing depth in windows across a region.
 
     Use to find dips, dropouts and pile-ups — e.g. a deletion shows as a run of
@@ -114,7 +132,7 @@ def coverage_profile(locus: str, window: int = 100) -> str:
 
 
 @mcp.tool()
-def mappability(locus: str) -> str:
+def mappability(locus: str) -> dict[str, Any]:
     """Judge whether a region's alignments can be trusted.
 
     Returns a verdict (reliable / caution / unreliable) with reasons, from the
@@ -136,7 +154,7 @@ def methylation_profile(
     context: str = "CpG",
     min_depth: int = 5,
     summary_only: bool = False,
-) -> str:
+) -> dict[str, Any]:
     """Per-site DNA modification fractions from the reads' MM/ML tags.
 
     Nanopore calls modifications during basecalling, so these exist at every
@@ -166,7 +184,7 @@ def methylation_profile(
 @mcp.tool()
 def allele_specific_methylation(
     locus: str, context: str = "CpG", min_depth: int = 5
-) -> str:
+) -> dict[str, Any]:
     """Compare methylation between the two haplotypes at a locus.
 
     Phases the reads and reads their modification calls in one pass, joining the
@@ -191,7 +209,7 @@ def allele_specific_methylation(
 
 
 @mcp.tool()
-def phase_region(locus: str) -> str:
+def phase_region(locus: str) -> dict[str, Any]:
     """Read-backed phasing: which variants lie on the same physical molecule.
 
     Returns haplotype blocks with their span, heterozygous site count and the
@@ -203,7 +221,7 @@ def phase_region(locus: str) -> str:
 
 
 @mcp.tool()
-def reference_composition(locus: str) -> str:
+def reference_composition(locus: str) -> dict[str, Any]:
     """What GRCh38 itself is made of at a locus: gaps, centromere, paralogues.
 
     Call this whenever coverage is absent or depth is strange, BEFORE saying what
@@ -220,7 +238,7 @@ def reference_composition(locus: str) -> str:
 
 
 @mcp.tool()
-def unmapped_summary(sample_size: int = 5000) -> str:
+def unmapped_summary(sample_size: int = 5000) -> dict[str, Any]:
     """The reads that did not align anywhere: how many, and how long.
 
     Counts are exact, from the index. The length distribution comes from a
@@ -235,12 +253,12 @@ def unmapped_summary(sample_size: int = 5000) -> str:
 
 
 @mcp.tool()
-def manifest() -> str:
+def manifest() -> dict[str, Any]:
     """What this engine is reading: sample, reference, basecaller, annotation.
 
     Call when asked how a result was produced, or whether it can be reproduced.
     """
-    return json.dumps(
+    return _jsonable(
         {
             **config.MANIFEST,
             "genes_in_annotation": annotation.gene_count(),
@@ -262,8 +280,7 @@ def manifest() -> str:
                 "figures from this BAM should not be treated as measurements."
             ),
             "_class": "public",
-        },
-        indent=2,
+        }
     )
 
 
