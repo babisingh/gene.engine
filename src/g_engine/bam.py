@@ -135,14 +135,76 @@ def resolve_bounds(locus: Locus) -> tuple[Locus, str | None]:
             "does not exist. This is not an empty region — the coordinate is "
             "off the end of the contig."
         )
+    note = None
     if locus.end > length:
-        clamped = Locus(locus.chrom, locus.start, length)
-        return clamped, (
-            f"requested end {locus.end:,} is past the end of {locus.chrom} "
-            f"({length:,} bp); the region was clamped to {clamped}. Figures "
+        requested_end = locus.end
+        locus = Locus(locus.chrom, locus.start, length)
+        note = (
+            f"requested end {requested_end:,} is past the end of {locus.chrom} "
+            f"({length:,} bp); the region was clamped to {locus}. Figures "
             "below describe the clamped region only."
         )
-    return locus, None
+
+    _check_slice(locus)
+    return locus, note
+
+
+def _check_slice(locus: Locus) -> None:
+    """Refuse a locus a sliced BAM does not hold (step 1.4).
+
+    Same reasoning as the contig check above, for the same reason. A slice
+    keeps the full header, so every contig still looks present and every
+    coordinate still looks valid — the reads are simply not there. Depth comes
+    back 0.0, `mappability` calls it unreliable, and nothing in the payload
+    distinguishes that from a genuine desert. Partial overlap is no better: the
+    figures would be averaged over reference the slice never fetched, which is
+    a scope artefact of exactly the kind that has twice reached this project's
+    own documentation.
+
+    A full BAM has no sidecar and never reaches this check.
+    """
+    manifest = config.SLICE
+    # An empty region list means "not a slice", the same as no manifest at
+    # all. Reading it as "a slice holding nothing" would refuse the entire
+    # genome, which is the most confusing possible failure: every locus would
+    # come back as out-of-slice and the BAM itself would look empty.
+    if not manifest or not manifest.get("regions"):
+        return
+    held = [
+        r for r in manifest["regions"]
+        if r["chrom"] == locus.chrom
+    ]
+    covered = any(
+        r["start"] <= locus.start and locus.end <= r["end"] for r in held
+    )
+    if covered:
+        return
+
+    overlapping = [
+        r for r in held
+        if r["start"] <= locus.end and locus.start <= r["end"]
+    ]
+    where = ", ".join(
+        f"{r['chrom']}:{r['start']:,}-{r['end']:,}" for r in held[:6]
+    ) or "nothing on this contig"
+    more = f" (and {len(held) - 6} more)" if len(held) > 6 else ""
+    partly = (
+        "The region overlaps the slice but is not inside it, so part of it was "
+        "never fetched and any figure would be averaged over reference that "
+        "holds no reads by construction. "
+        if overlapping else
+        "The region lies outside the slice entirely. "
+    )
+    raise RegionError(
+        f"this BAM is a slice, not the whole genome, and it does not hold "
+        f"{locus}. " + partly +
+        f"On {locus.chrom} the slice holds: {where}{more}. "
+        "This is refused rather than answered because a slice returns no reads "
+        "for what it does not contain, which looks exactly like a real "
+        "coverage desert. Point G_ENGINE_BAM at the full BAM, unset it to read "
+        "the remote one, or rebuild the slice with this region included "
+        "(scripts/make-local-slice.py)."
+    )
 
 
 def _ensure_index(flowcell: str) -> Path:

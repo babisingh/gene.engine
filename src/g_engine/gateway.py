@@ -81,6 +81,13 @@ PATTERNS = (
         "a UUID in the shape of a nanopore read name",
     ),
     (
+        "filesystem_path",
+        re.compile(r"/(?:Users|home)/[^/\s\"]+", re.I),
+        "a path under a home directory, which carries the account name of "
+        "whoever is running the engine. Provenance is a good reason to name a "
+        "data source and no reason at all to name a disk",
+    ),
+    (
         "control_characters",
         re.compile(r"[\x00-\x1f\x7f]"),
         "control characters, which no legitimate field contains and which can "
@@ -388,6 +395,14 @@ SCHEMAS: dict[str, dict] = {
         "transient_read_retries": PUBLIC,
         "retries_note": PUBLIC,
         "signing_public_key": PUBLIC,
+        # Step 1.4. Deliberately no path and no region list — see
+        # config.data_source for why both are withheld from a public payload.
+        "data_source": {
+            "kind": PUBLIC,
+            "regions_held": PUBLIC,
+            "span_bp": PUBLIC,
+            "note": PUBLIC,
+        },
         "signing_note": PUBLIC,
         # The gateway describing itself. Counts are about this process's own
         # activity, not about the genome.
@@ -401,6 +416,7 @@ SCHEMAS: dict[str, dict] = {
             "layers": [PUBLIC],
             "layers_not_built": [PUBLIC],
             "log": PUBLIC,
+            "log_location": PUBLIC,
             "log_note": PUBLIC,
         },
     },
@@ -775,7 +791,12 @@ def status() -> dict:
             "process separation — today the gateway is a module inside the MCP "
             "server, not the separate networked process of spec §5",
         ],
-        "log": str(config.GATEWAY_LOG),
+        # The file name, not the path. The path runs through a home directory
+        # and would carry the account name off the device — provenance is a
+        # reason to name the log, not the disk it sits on. Same reasoning as
+        # config.published_source.
+        "log": config.GATEWAY_LOG.name,
+        "log_location": "under the project's data/gateway directory",
         "log_note": (
             "append-only, hash-chained, signed with a device-local key. It "
             "records which regions were queried and how much left, never the "

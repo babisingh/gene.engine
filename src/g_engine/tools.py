@@ -39,7 +39,7 @@ def _envelope(cls: str, **payload) -> dict:
         "reference": config.REFERENCE,
         "sample": config.MANIFEST["sample"],
         "basecall_model": config.MANIFEST["basecall_model"],
-        "source": Reads.source(),
+        "source": config.published_source(Reads.source()),
     }
     return payload
 

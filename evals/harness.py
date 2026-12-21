@@ -623,6 +623,127 @@ class ReplayClient:
         return turn
 
 
+class OllamaClient:
+    """The local model, as a second client of the same catalogue (step 1.9).
+
+    Spec §9 asks for this comparison specifically: "The local model drives the
+    same MCP catalogue with no gateway involved. Everything still works, with
+    worse planning and plainer prose. Phase 1 should measure this gap
+    explicitly — it is the evidence for the architecture, not an assumption
+    behind it."
+
+    So this is an adapter and nothing more. It translates between the block
+    shape the harness uses internally and ollama's OpenAI-style one, and
+    changes neither the tool catalogue nor the system prompt. If the local
+    model is given an easier exam than Claude, the gap measures the exam.
+
+    Costs nothing and needs no key, which is why the local half of the
+    comparison can be run today and the Claude half cannot.
+    """
+
+    def __init__(self, model: str, host: str = "http://localhost:11434",
+                 timeout: int = 600):
+        self.model = model
+        self.host = host.rstrip("/")
+        self.timeout = timeout
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.cache_reads = 0
+        self.wall_ms = 0.0
+
+    @staticmethod
+    def _tools(tool_schemas: list[dict]) -> list[dict]:
+        return [
+            {"type": "function",
+             "function": {"name": t["name"],
+                          "description": t["description"],
+                          "parameters": t["input_schema"]}}
+            for t in tool_schemas
+        ]
+
+    @staticmethod
+    def _messages(system: str, messages: list[dict]) -> list[dict]:
+        out = [{"role": "system", "content": system}]
+        for m in messages:
+            content = m["content"]
+            if isinstance(content, str):
+                out.append({"role": m["role"], "content": content})
+                continue
+            if m["role"] == "assistant":
+                text = "".join(b.get("text", "") for b in content
+                               if b.get("type") == "text")
+                calls = [
+                    {"function": {"name": b["name"], "arguments": b.get("input") or {}}}
+                    for b in content if b.get("type") == "tool_use"
+                ]
+                msg: dict = {"role": "assistant", "content": text}
+                if calls:
+                    msg["tool_calls"] = calls
+                out.append(msg)
+            else:
+                # Tool results. One ollama `tool` message per result, which is
+                # how it expects them; the harness sends them as a batch.
+                for b in content:
+                    if b.get("type") == "tool_result":
+                        out.append({"role": "tool",
+                                    "content": str(b.get("content", ""))})
+                    elif b.get("type") == "text":
+                        out.append({"role": "user", "content": b["text"]})
+        return out
+
+    def complete(self, system, messages, tool_schemas) -> dict:
+        import urllib.error
+        import urllib.request
+
+        body = json.dumps({
+            "model": self.model,
+            "stream": False,
+            "messages": self._messages(system, messages),
+            "tools": self._tools(tool_schemas),
+            # Deterministic as far as the runtime allows, so a re-run of the
+            # comparison is a re-run and not a fresh sample.
+            "options": {"temperature": 0.0, "num_ctx": 16384},
+        }).encode()
+        req = urllib.request.Request(
+            f"{self.host}/api/chat", data=body,
+            headers={"Content-Type": "application/json"},
+        )
+        started = time.monotonic()
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as fh:
+                reply = json.loads(fh.read())
+        except urllib.error.URLError as exc:
+            raise RuntimeError(
+                f"could not reach ollama at {self.host} ({exc}). Start it with "
+                "`ollama serve`."
+            ) from exc
+        self.wall_ms += (time.monotonic() - started) * 1000
+        self.input_tokens += reply.get("prompt_eval_count") or 0
+        self.output_tokens += reply.get("eval_count") or 0
+
+        msg = reply.get("message") or {}
+        blocks: list[dict] = []
+        if msg.get("content"):
+            blocks.append({"type": "text", "text": msg["content"]})
+        for i, call in enumerate(msg.get("tool_calls") or []):
+            fn = call.get("function") or {}
+            args = fn.get("arguments")
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except json.JSONDecodeError:
+                    args = {}
+            blocks.append({
+                "type": "tool_use",
+                "id": call.get("id") or f"local_{i}",
+                "name": fn.get("name", ""),
+                "input": args or {},
+            })
+        if not blocks:
+            blocks = [{"type": "text", "text": ""}]
+        return {"content": blocks}
+
+
 class AnthropicClient:
     """The live path. Costs money, so nothing calls it without --live."""
 

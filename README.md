@@ -33,6 +33,38 @@ The annotation tables are downloaded once and held locally, never queried per re
 per-query lookup would leak which regions a person is examining. No BAM download is needed —
 the engine reads a remote indexed BAM over HTTPS range requests (D-006).
 
+### Working offline
+
+```bash
+.env/bin/python scripts/make-local-slice.py --eval-loci --out data/hg002/slice.bam
+export G_ENGINE_BAM=$PWD/data/hg002/slice.bam
+```
+
+A slice makes the tests runnable with no network and stands in for the device, where the BAM
+is on the key rather than in S3. It also introduces the one failure this engine guards against
+hardest: ask the full BAM about a barren region and "no coverage" is true, but ask a *slice*
+about a region it does not hold and the answer is the same — depth 0.0, a matching verdict,
+and nothing to tell the two apart. So the slicer writes a manifest of exactly which intervals
+it contains and the engine refuses the rest by name, rather than answering them (D-028).
+Partial overlap is refused too, because averaging over reference that was never fetched is the
+same error wearing a plausible number.
+
+`manifest` reports which kind of source is in use, and for a slice its size — but not its path
+or its region list. The path carries the person's account name, and the regions a slice holds
+are the regions its owner chose to fetch, which is the disclosure D-011 refused.
+
+### Two clients, one catalogue
+
+```bash
+PYTHONPATH=src:evals .env/bin/python evals/run_harness.py --local   # free, needs ollama
+PYTHONPATH=src:evals .env/bin/python evals/run_harness.py --live    # Claude, spends tokens
+PYTHONPATH=src:evals .env/bin/python evals/run_harness.py --compare A.json B.json
+```
+
+Claude and the local model are clients of the *same* catalogue, with the same system prompt
+and the same gateway in the path. That symmetry is the point: if the local model were given an
+easier exam, the gap would measure the exam (D-029).
+
 Checks:
 
 ```bash
@@ -44,6 +76,7 @@ PYTHONPATH=src .env/bin/python evals/run_checkpoint_check.py # checkpoint 1.6 fi
 PYTHONPATH=src .env/bin/python evals/run_gateway_check.py    # egress policy, needs network
 PYTHONPATH=src .env/bin/python evals/run_query_check.py      # signed query objects, needs network
 .env/bin/python evals/run_contract_check.py                  # payload shape over a live MCP session
+PYTHONPATH=src .env/bin/python evals/run_slice_check.py      # the offline-slice guard, 23/23 (offline)
 PYTHONPATH=src:evals .env/bin/python evals/run_harness_check.py  # the graders themselves, 67/67
 PYTHONPATH=src:evals .env/bin/python evals/run_harness.py        # dry run: wiring, spends nothing
 ```

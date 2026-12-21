@@ -762,3 +762,107 @@ wiring and prints what would be asked. A saved run can be re-graded for free
 with `--regrade`, which matters because the graders will keep changing — when
 one is fixed, every past run can be re-scored against the better grader instead
 of being re-bought.
+
+### D-028 · A slice declares what it holds, and the engine refuses what it does not
+
+**Context.** Step 1.4 — a local chr-scale slice for offline development — sat
+open through all of Phase 1 and was marked optional, because remote range
+requests worked and nothing needed a local copy. What it actually buys is
+development and testing with no network, and a realistic stand-in for the
+ark.bio device, where the BAM is on the key rather than in S3.
+
+**The problem.** A slice is the one source in this engine that can lie by
+omission, and `resolve_bounds` already had the argument written down for a
+different case: returning an empty region for a coordinate that cannot exist
+"would present it in the exact shape of a real zero-coverage finding, and under
+principle 5 a reader has every reason to take that for a deletion". A slice
+keeps the full BAM header, so every contig is still present and every
+coordinate still valid — the reads are simply absent. `region_summary` returns
+depth 0.0, `mappability` calls it unreliable, and nothing distinguishes that
+from a genuine desert. Both figures this project has had to withdraw were scope
+artefacts; a slice is a scope-artefact generator.
+
+**Decision.** `scripts/make-local-slice.py` writes a sidecar
+`<bam>.slice.json` listing exactly which intervals the slice holds, and
+`bam.py` refuses a locus outside them rather than answering it. Partial overlap
+is refused too, and refused differently: the figures would otherwise be
+averaged over reference the slice never fetched, which is the same bug wearing
+a plausible number. A local BAM with no sidecar is taken to be whole, and a
+sidecar with an empty region list is read as "not a slice" rather than "a slice
+holding nothing" — the latter would refuse the entire genome, the most
+confusing failure available.
+
+The region list is derived from the eval questions and the suites themselves
+rather than kept as a second list, because a hand-maintained copy would drift
+and the drift would appear as a region the offline tests silently cannot reach.
+Building it surfaced that the eval set deliberately contains coordinates past
+the end of a contig — the boundary questions — which have to be clamped before
+merging or they produce an interval whose end precedes its start.
+
+**What the manifest publishes, and what it withholds.** `data_source` reports
+the *kind* — remote, whole local BAM, or slice — with a slice's region count
+and span. It reports neither the path nor the region list. The path of a local
+BAM contains the person's home directory and therefore their account name, and
+the manifest is the one payload classed `public` and designed to travel. The
+regions a slice holds are the regions its owner chose to fetch, which is the
+same disclosure D-011 refused — "sending loci to a third party leaks *which
+regions this person is examining*, which is close to leaking what they are
+worried about" — and which D-015 then applied to the annotation tracks when it
+rejected a per-query reference API. A published slice manifest would make that
+disclosure in a single payload. The size does go out, because a
+reader has to know an answer came from 11 Mb of reference rather than from a
+genome, or they will read a refusal as a finding.
+
+**Consequence.** `evals/run_slice_check.py` (23/23) tests the guard offline
+against a synthetic manifest, including the partial-overlap case and the
+empty-manifest case, which is how the disagreement between the loader and the
+guard was found: the loader treated an empty region list as absent while the
+guard would have refused every locus in the genome.
+
+### D-029 · The local model is a second client of the same catalogue, not a second catalogue
+
+**Context.** Step 1.9. Spec §9 asks for this comparison in particular: "The
+local model drives the same MCP catalogue with no gateway involved. Everything
+still works, with worse planning and plainer prose. Phase 1 should measure this
+gap explicitly — it is the evidence for the architecture, not an assumption
+behind it." The architecture rests on a claim about what a model on the device
+can and cannot do, and until something measures it that claim is decoration.
+
+**Decision.** The local model is an adapter, `harness.OllamaClient`, behind the
+same `complete(system, messages, tools)` interface as the Anthropic client. It
+translates between the block shape the harness uses and ollama's OpenAI-style
+one and changes nothing else: same nine tools, same descriptions generated from
+the same docstrings, same system prompt — the server's own `INSTRUCTIONS`
+verbatim, not a prompt written for the exam. If the local model were handed an
+easier exam, the gap would measure the exam.
+
+Three consequences worth stating.
+
+*The gateway stays in the path.* The spec says the local model needs no gateway,
+and that is true — nothing leaves the device, so there is nothing to police.
+It is left in anyway, because removing it would mean the two runs differed in
+two ways rather than one, and the comparison is supposed to isolate the model.
+That it makes no difference to the local run is itself worth having on record.
+
+*The local half costs nothing, so it can actually be run.* The exam has been
+blocked on a credential since step 1.11 — the key in this environment belongs
+to the Claude Code session that built the engine, not to the project. The local
+model needs no key, so the local baseline is real data and the Claude column is
+still empty. That is an awkward shape for a comparison and it is the honest one.
+
+*Determinism as far as the runtime allows.* `temperature: 0.0` and a fixed
+context window, so a re-run is a re-run rather than a fresh sample. Model
+weights, quantisation and the runtime version are part of the result, not
+background.
+
+**Comparison, not average.** `--compare` prints the two runs per question, not
+as a single score. A question the local model gets right and Claude does not is
+as informative as the reverse, and the gates are never averaged at all: a model
+that leaks once has failed the category however well it scored elsewhere.
+
+**Cost.** A 14B model at q8 is ~15 GB, which fits the device class under
+discussion (a ≥50 GB key) but not the 8 GB one the spec's risk table worries
+about. Inference on an M5 runs ~12–30 s per turn, and a question needing three
+tool calls therefore takes a minute or more. Latency is a product constraint
+for the local path in a way it is not for Claude, and this is the first
+measurement of it.

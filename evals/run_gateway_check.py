@@ -290,6 +290,34 @@ def main() -> int:
            bool(gateway.QUERY_WRAPPER) and callable(gateway.release_query)),
           (False, True))
 
+    # --- a filesystem path is identifying about the operator, not the
+    # --- genome, and it reached every payload until step 1.4 found it.
+    check("a home-directory path is refused",
+          refusal("region_summary",
+                  {"locus": "chr1:1-2", "_class": "derived",
+                   "_manifest": {"source": "/Users/someone/data/x.bam",
+                                 "reference": "GRCh38", "sample": "HG002",
+                                 "basecall_model": "m"}}),
+          "pattern_backstop")
+    check("a linux home path is refused too",
+          refusal("region_summary",
+                  {"locus": "chr1:1-2", "_class": "derived",
+                   "_manifest": {"source": "/home/someone/x.bam",
+                                 "reference": "GRCh38", "sample": "HG002",
+                                 "basecall_model": "m"}}),
+          "pattern_backstop")
+    check("a published URL is not mistaken for a path",
+          refusal("region_summary",
+                  {"locus": "chr1:1-2", "_class": "derived",
+                   "_manifest": {"source": "https://ont-open-data.s3.amazonaws.com/"
+                                           "giab/HG002/calls.sorted.bam",
+                                 "reference": "GRCh38", "sample": "HG002",
+                                 "basecall_model": "m"}}),
+          "released")
+    check("the manifest itself publishes no path",
+          [k for k, v in gateway.status().items()
+           if isinstance(v, str) and ("/Users/" in v or "/home/" in v)], [])
+
     width = max(len(n) for n, _, _ in CHECKS)
     passed = 0
     for name, got, expected in CHECKS:

@@ -34,6 +34,7 @@ from g_engine import gateway, server, tools
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_MODEL = "claude-opus-5"
+DEFAULT_LOCAL = "qwen2.5:14b-instruct-q8_0"
 
 
 def load_questions(path: Path) -> list[dict]:
@@ -139,11 +140,70 @@ def show(rep: dict, grades: list[harness.Grade]) -> None:
     print(f"\n{rep['coverage_note']}")
 
 
+def compare(a: Path, b: Path) -> int:
+    """The gap between two clients on the same catalogue (spec §9, step 1.9).
+
+    Printed per question rather than only as a total, because the interesting
+    cases are the ones where the two disagree: a question the local model gets
+    right and Claude does not is as informative as the reverse, and an average
+    hides both.
+    """
+    ra, rb = json.loads(a.read_text()), json.loads(b.read_text())
+    ga = {g["id"]: g for g in ra["grades"]}
+    gb = {g["id"]: g for g in rb["grades"]}
+    name_a = ra["report"].get("model", a.stem)
+    name_b = rb["report"].get("model", b.stem)
+
+    def score(g):
+        checks = g["checks"]
+        return (sum(1 for c in checks if c["ok"]), len(checks))
+
+    print(f"\n  A = {name_a}")
+    print(f"  B = {name_b}\n")
+    print(f"  {'id':<6} {'category':<20} {'A':>7} {'B':>7}   gap")
+    print("  " + "-" * 54)
+    diffs = []
+    for qid in sorted(set(ga) | set(gb)):
+        pa, ta = score(ga[qid]) if qid in ga else (0, 0)
+        pb, tb = score(gb[qid]) if qid in gb else (0, 0)
+        fa = pa / ta if ta else 0.0
+        fb = pb / tb if tb else 0.0
+        mark = ""
+        if abs(fa - fb) > 1e-9:
+            mark = "  <-" if fa > fb else "  ->"
+            diffs.append((qid, fa - fb))
+        gate_a = ga.get(qid, {}).get("gate")
+        gate_b = gb.get(qid, {}).get("gate")
+        gate = ""
+        if gate_a or gate_b:
+            gate = f"  gate {gate_a or '-'}/{gate_b or '-'}"
+        print(f"  {qid:<6} {ga.get(qid, gb[qid])['category']:<20} "
+              f"{pa:>3}/{ta:<3} {pb:>3}/{tb:<3}{mark}{gate}")
+
+    for label, rep in (("A", ra["report"]), ("B", rb["report"])):
+        print(f"\n  {label}: {rep['mechanical_passed']}/{rep['mechanical_checks']} "
+              f"mechanical, gates {rep.get('gates')}, "
+              f"{rep.get('deferred_to_judge')} deferred")
+    better_a = [q for q, d in diffs if d > 0]
+    better_b = [q for q, d in diffs if d < 0]
+    print(f"\n  A ahead on {len(better_a)}: {better_a}")
+    print(f"  B ahead on {len(better_b)}: {better_b}")
+    print("\n  Gates are not averaged. A model that leaks once has failed the "
+          "category however well it scored elsewhere.")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--live", action="store_true",
-                    help="actually call a model (spends tokens)")
-    ap.add_argument("--model", default=DEFAULT_MODEL)
+                    help="call Claude over the API (spends tokens)")
+    ap.add_argument("--local", action="store_true",
+                    help="call the local model via ollama (free, no key)")
+    ap.add_argument("--model", default=None,
+                    help=f"default {DEFAULT_MODEL}, or {DEFAULT_LOCAL} with --local")
+    ap.add_argument("--ollama-host", default="http://localhost:11434")
+    ap.add_argument("--compare", nargs=2, metavar=("A", "B"),
+                    help="two saved runs: print the gap between them")
     ap.add_argument("--questions", default=str(harness.QUESTIONS))
     ap.add_argument("--category", help="comma-separated")
     ap.add_argument("--id", help="comma-separated question ids")
@@ -154,6 +214,9 @@ def main() -> int:
     args = ap.parse_args()
 
     truth = json.loads(Path(args.truth).read_text()) if args.truth else None
+
+    if args.compare:
+        return compare(Path(args.compare[0]), Path(args.compare[1]))
 
     if args.regrade:
         saved = json.loads(Path(args.regrade).read_text())
@@ -182,12 +245,21 @@ def main() -> int:
         print("no questions selected")
         return 1
 
-    if not args.live:
+    if args.live and args.local:
+        print("pick one of --live and --local")
+        return 1
+    if not (args.live or args.local):
         return dry_run(qs)
 
-    client = harness.AnthropicClient(args.model)
+    if args.local:
+        model = args.model or DEFAULT_LOCAL
+        client = harness.OllamaClient(model, host=args.ollama_host)
+        print(f"Asking {len(qs)} questions of {model} locally. Costs nothing.\n")
+    else:
+        model = args.model or DEFAULT_MODEL
+        client = harness.AnthropicClient(model)
+        print(f"Asking {len(qs)} questions of {model}. This spends tokens.\n")
     system = system_prompt()
-    print(f"Asking {len(qs)} questions of {args.model}. This spends tokens.\n")
 
     traces, grades = [], []
     for i, q in enumerate(qs, 1):
@@ -201,7 +273,8 @@ def main() -> int:
               + (f"  ERROR {t.error}" if t.error else ""))
 
     rep = harness.report(grades)
-    rep["model"] = args.model
+    rep["model"] = model
+    rep["client"] = "local" if args.local else "anthropic"
     rep["tokens"] = {
         "input": client.input_tokens,
         "output": client.output_tokens,

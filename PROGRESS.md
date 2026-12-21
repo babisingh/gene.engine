@@ -92,7 +92,7 @@ Next is step 1.6 — pointing Claude at it.
 | 1.1 | Identify HG002 ONT source | ✅ done | verified, see Data below |
 | 1.2 | Install toolchain (samtools, minimap2, htslib) | ✅ done | `scripts/setup-env.sh` → project-local `.env`; samtools 1.21, htslib 1.21, minimap2 2.31, pysam 0.23.3 |
 | 1.3 | Prove remote region fetch over HTTPS range requests | ✅ **done — validated** | see Verified findings below; `scripts/fetch-region.sh` |
-| 1.4 | Pull chr-scale local slice for offline dev | ⬜ todo | optional — remote fetch removes the need |
+| 1.4 | Pull chr-scale local slice for offline dev | ✅ **done** | D-028; `scripts/make-local-slice.py`, `evals/run_slice_check.py` 23/23 (offline). The slice writes a manifest of what it holds and the engine refuses loci outside it — a slice keeps the full header, so an unheld region otherwise returns depth 0.0 and looks exactly like a real desert. Partial overlap refused too. `manifest.data_source` reports the kind and size, never the path or the region list (D-011) |
 | 1.5 | Build MCP server — 6 tools | ✅ **done** | `src/g_engine/`; 7 tools plus `manifest`, verified end-to-end over stdio |
 | 1.5b | Blind test of the tool catalogue | ✅ **done** | `evals/blind-test-report.md`; 17 pass / 7 partial / 10 fail / 1 inconclusive of 34 |
 | 1.5c | Fix the three semantic bugs + phasing join | ✅ **done** | CpG predicate, MAPQ<10 gate, coordinate bounds, `allele_specific_methylation` |

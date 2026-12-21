@@ -376,6 +376,7 @@ def manifest() -> dict[str, Any]:
         {
             **config.MANIFEST,
             "gateway": gateway.status(),
+            "data_source": config.data_source(),
             "genes_in_annotation": annotation.gene_count(),
             "annotation_source": "UCSC refGene (hg38)",
             "max_region_bp": config.MAX_REGION_BP,

@@ -6,6 +6,7 @@ reference, which basecaller — can be reported with any answer. See spec §7.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -28,6 +29,94 @@ DEFAULT_FLOWCELL = os.environ.get("G_ENGINE_FLOWCELL", "PAW70337")
 # A local BAM overrides the remote one entirely — the engine must not care which
 # it is talking to. Set G_ENGINE_BAM to a path to work offline.
 LOCAL_BAM = os.environ.get("G_ENGINE_BAM")
+
+
+def _load_slice() -> dict | None:
+    """What a local BAM declares it holds, if it is a slice (step 1.4).
+
+    A slice is the one source that can lie by omission. Ask the full BAM about
+    a barren region and "no coverage" is true; ask a slice about a region it
+    does not contain and "no coverage" is false, delivered with a depth of 0.0
+    and a verdict to match. `scripts/make-local-slice.py` writes this sidecar
+    so `bam.py` can refuse those loci instead of answering them. A local BAM
+    with no sidecar is taken to be whole.
+    """
+    if not LOCAL_BAM:
+        return None
+    side = Path(str(LOCAL_BAM) + ".slice.json")
+    if not side.exists():
+        return None
+    try:
+        data = json.loads(side.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if data.get("regions") else None
+
+
+SLICE = _load_slice()
+
+
+def published_source(actual: str) -> str:
+    """The data source as it may appear in a payload that leaves the device.
+
+    `_manifest.source` is stamped on every tool result and classed `public`,
+    so whatever it holds crosses the gateway. For the remote BAM that is a
+    published URL and exactly what provenance wants. For a local BAM it is a
+    filesystem path, which on this machine reads
+    /Users/<account>/..., and an account name is not something a payload
+    should carry off the device just because provenance is a good idea.
+
+    A slice can do better than withholding: it records the published BAM it
+    was cut from, so the answer stays reproducible without naming the disk.
+    """
+    if not LOCAL_BAM:
+        return actual
+    if SLICE and SLICE.get("built_from"):
+        return f"{SLICE['built_from']} (local slice)"
+    return "local BAM (path withheld — it would carry the account name)"
+
+
+def data_source() -> dict:
+    """What the engine is reading, in terms that are safe to publish.
+
+    Deliberately not the path and not the region list.
+
+    The path of a local BAM contains the person's home directory and therefore
+    their account name, and the manifest is classed `public` — it is the one
+    payload designed to travel. And the *regions a slice holds* are the
+    regions its owner chose to fetch, which is the disclosure D-011 refused
+    (sending loci to a third party leaks which regions a person is examining)
+    and D-015 applied to the annotation tracks. A published slice manifest
+    would make that disclosure in one payload.
+
+    What does go out is the kind, and for a slice its size — because a reader
+    has to know an answer came from 11 Mb of reference rather than from the
+    genome, or they will read a refusal as a finding.
+    """
+    if not LOCAL_BAM:
+        return {
+            "kind": "remote",
+            "note": ("reads are fetched from the published BAM over HTTPS "
+                     "range requests; nothing is stored locally but the index"),
+        }
+    if not SLICE:
+        return {
+            "kind": "local_whole",
+            "note": "reads come from a local BAM taken to hold the whole genome",
+        }
+    return {
+        "kind": "local_slice",
+        "regions_held": len(SLICE["regions"]),
+        "span_bp": SLICE.get("span_bp"),
+        "note": (
+            "reads come from a local SLICE of the BAM, not the whole genome. "
+            "A locus the slice does not hold is refused rather than answered, "
+            "because a slice returns no reads for what it lacks and that is "
+            "indistinguishable from a real coverage desert. Which regions it "
+            "holds is not reported here: that list is the set of regions its "
+            "owner chose to fetch, and the manifest is a public payload."
+        ),
+    }
 
 REFERENCE = "GRCh38"
 
