@@ -11,8 +11,10 @@ and a lookup takes ~55 s instead of ~5 s. Measured, see PROGRESS.md.
 from __future__ import annotations
 
 import difflib
+import logging
 import re
 import threading
+import time
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +22,8 @@ from pathlib import Path
 import pysam
 
 from . import config
+
+log = logging.getLogger("g.engine.bam")
 
 _REGION_RE = re.compile(r"^(?P<chrom>[\w.]+):(?P<start>[\d,]+)-(?P<end>[\d,]+)$")
 
@@ -122,35 +126,96 @@ def _ensure_index(flowcell: str) -> Path:
     if not path.exists():
         url = config.FLOWCELLS[flowcell] + ".bai"
         tmp = path.with_suffix(".bai.partial")
-        with urllib.request.urlopen(url) as resp, open(tmp, "wb") as out:
-            while chunk := resp.read(1 << 20):
-                out.write(chunk)
-        tmp.rename(path)
+        try:
+            with urllib.request.urlopen(url) as resp, open(tmp, "wb") as out:
+                while chunk := resp.read(1 << 20):
+                    out.write(chunk)
+            tmp.rename(path)
+        except BaseException:
+            # Never leave a half-written index where the next run would take it
+            # for a complete one. The rename is the commit point.
+            tmp.unlink(missing_ok=True)
+            raise
     return path
 
 
-class Reads:
-    """One open handle on the aligned reads, local or remote."""
+# A remote BAM is read over a long-lived HTTPS connection, and connections drop.
+# Observed twice in one session, both mid-query:
+#
+#   [E::bgzf_read_block] Failed to read BGZF header at offset 103910350439
+#   OSError: truncated file
+#   ConnectionAbortedError: [Errno 53] Software caused connection abort
+#
+# An engine whose first principle is reading a remote BAM over range requests
+# should not end a query because one connection dropped.
+TRANSIENT_ATTEMPTS = 3
+TRANSIENT_BACKOFF = (0.5, 2.0)  # seconds before attempts 2 and 3
 
-    _lock = threading.Lock()
+
+def _is_transient(exc: BaseException) -> bool:
+    """Is this worth trying again?
+
+    Transport faults are. A region we refused, or a contig that does not exist,
+    is a real answer and must never be retried — pysam signals a bad contig with
+    ValueError, which is deliberately not caught here.
+    """
+    if isinstance(exc, RegionError):
+        return False
+    return isinstance(exc, (OSError, EOFError))
+
+
+class Reads:
+    """One open handle on the aligned reads, local or remote.
+
+    Every read of the BAM goes through this class, including the unplaced
+    records: nothing else in the engine opens the file or holds a pysam handle.
+
+    Reads are serialised by `_lock`. A pysam AlignmentFile is not safe for
+    concurrent iteration, and two tools fetching at once over one handle would
+    corrupt each other's iterators. Serialising costs little — a fetch is
+    I/O-bound at ~5 s and all of them share one HTTPS connection anyway — and it
+    is what makes reopening the handle on a dropped connection safe.
+    """
+
+    _lock = threading.RLock()  # reentrant: a retry re-enters while holding it
     _handle: pysam.AlignmentFile | None = None
     _source: str | None = None
+    _retries = 0  # transient faults survived, surfaced in the manifest
+
+    @classmethod
+    def _open_locked(cls) -> pysam.AlignmentFile:
+        if cls._handle is None:
+            if config.LOCAL_BAM:
+                cls._source = config.LOCAL_BAM
+                cls._handle = pysam.AlignmentFile(config.LOCAL_BAM, "rb")
+            else:
+                fc = config.DEFAULT_FLOWCELL
+                idx = _ensure_index(fc)
+                cls._source = config.FLOWCELLS[fc]
+                cls._handle = pysam.AlignmentFile(
+                    cls._source, "rb", index_filename=str(idx)
+                )
+        return cls._handle
+
+    @classmethod
+    def _discard_locked(cls) -> None:
+        """Drop the handle so the next read reopens it.
+
+        After a connection abort the handle is not reusable: htslib has already
+        torn down the connection underneath it. Closing can itself raise, which
+        is not interesting once we have decided to throw the handle away.
+        """
+        handle, cls._handle = cls._handle, None
+        if handle is not None:
+            try:
+                handle.close()
+            except Exception:  # noqa: BLE001
+                pass
 
     @classmethod
     def handle(cls) -> pysam.AlignmentFile:
         with cls._lock:
-            if cls._handle is None:
-                if config.LOCAL_BAM:
-                    cls._source = config.LOCAL_BAM
-                    cls._handle = pysam.AlignmentFile(config.LOCAL_BAM, "rb")
-                else:
-                    fc = config.DEFAULT_FLOWCELL
-                    idx = _ensure_index(fc)
-                    cls._source = config.FLOWCELLS[fc]
-                    cls._handle = pysam.AlignmentFile(
-                        cls._source, "rb", index_filename=str(idx)
-                    )
-            return cls._handle
+            return cls._open_locked()
 
     @classmethod
     def source(cls) -> str:
@@ -158,44 +223,112 @@ class Reads:
         return cls._source or "unknown"
 
     @classmethod
+    def stats(cls) -> dict:
+        return {"transient_read_retries": cls._retries}
+
+    @classmethod
+    def _read(cls, collect):
+        """Run `collect(bam)` to completion, retrying a dropped connection.
+
+        `collect` must build its whole result and return it. Anything it built
+        before a fault is thrown away and the attempt starts over, because the
+        fault arrives part-way through iteration: keeping the partial result
+        would silently drop every read after the break. A short answer that
+        looks complete is the worst outcome available here, so it is the one
+        thing this must not produce.
+        """
+        for attempt in range(1, TRANSIENT_ATTEMPTS + 1):
+            try:
+                with cls._lock:
+                    return collect(cls._open_locked())
+            except Exception as exc:  # noqa: BLE001
+                if not _is_transient(exc) or attempt == TRANSIENT_ATTEMPTS:
+                    raise
+                cls._retries += 1
+                pause = TRANSIENT_BACKOFF[attempt - 1]
+                log.warning(
+                    "transient read fault (%s: %s); discarding partial result, "
+                    "reopening and retrying in %.1fs [attempt %d of %d]",
+                    type(exc).__name__, exc, pause, attempt + 1, TRANSIENT_ATTEMPTS,
+                )
+                with cls._lock:
+                    cls._discard_locked()
+                time.sleep(pause)
+        raise AssertionError("unreachable")
+
+    @classmethod
     def fetch(cls, locus: Locus, *, primary_only: bool = True) -> list:
         """Reads overlapping a locus.
 
         pysam uses 0-based half-open coordinates; loci here are 1-based inclusive.
         """
-        bam = cls.handle()
-        out = []
-        try:
-            it = bam.fetch(locus.chrom, locus.start - 1, locus.end)
-        except ValueError as exc:
-            raise RegionError(
-                f"{locus.chrom} is not a contig in this BAM ({cls.source()})"
-            ) from exc
-        for read in it:
-            if read.is_unmapped:
-                continue
-            if primary_only and (read.is_secondary or read.is_supplementary):
-                continue
-            out.append(read)
-            if len(out) > config.MAX_READS:
-                # Reads come back ordered by start position, so the position we
-                # reached is how far the ceiling got us. Turning that into a
-                # concrete span is the difference between a refusal a caller can
-                # act on and one it has to guess against.
-                reached = (read.reference_start or locus.start) + 1
-                span = max(reached - locus.start, 1)
+
+        def collect(bam):
+            out = []
+            try:
+                it = bam.fetch(locus.chrom, locus.start - 1, locus.end)
+            except ValueError as exc:
                 raise RegionError(
-                    f"region has more than {config.MAX_READS:,} overlapping "
-                    f"reads, which is the ceiling. The first {config.MAX_READS:,} "
-                    f"fell within about {span:,} bp of {locus.chrom}:"
-                    f"{locus.start:,}, so ask for a window of that order — e.g. "
-                    f"{locus.chrom}:{locus.start:,}-{locus.start + span:,}. "
-                    "Depth here is high, which is why a span well inside the "
-                    f"{config.MAX_REGION_BP:,} bp limit still exceeds it."
-                )
-        return out
+                    f"{locus.chrom} is not a contig in this BAM ({cls.source()})"
+                ) from exc
+            for read in it:
+                if read.is_unmapped:
+                    continue
+                if primary_only and (read.is_secondary or read.is_supplementary):
+                    continue
+                out.append(read)
+                if len(out) > config.MAX_READS:
+                    # Reads come back ordered by start position, so the position
+                    # we reached is how far the ceiling got us. Turning that into
+                    # a concrete span is the difference between a refusal a caller
+                    # can act on and one it has to guess against.
+                    reached = (read.reference_start or locus.start) + 1
+                    span = max(reached - locus.start, 1)
+                    raise RegionError(
+                        f"region has more than {config.MAX_READS:,} overlapping "
+                        f"reads, which is the ceiling. The first "
+                        f"{config.MAX_READS:,} fell within about {span:,} bp of "
+                        f"{locus.chrom}:{locus.start:,}, so ask for a window of "
+                        f"that order — e.g. {locus.chrom}:{locus.start:,}-"
+                        f"{locus.start + span:,}. Depth here is high, which is why "
+                        f"a span well inside the {config.MAX_REGION_BP:,} bp limit "
+                        "still exceeds it."
+                    )
+            return out
+
+        return cls._read(collect)
+
+    @classmethod
+    def counts(cls) -> dict:
+        """Mapped / unmapped totals straight from the index. Exact and cheap."""
+
+        def collect(bam):
+            return {
+                "mapped": bam.mapped,
+                "unmapped": bam.unmapped,
+                "unplaced": bam.nocoordinate,
+            }
+
+        return cls._read(collect)
+
+    @classmethod
+    def unplaced(cls, limit: int) -> list:
+        """Up to `limit` reads that aligned nowhere.
+
+        htslib serves region '*' remotely by seeking to the no-coordinate block
+        at the end of the file, so this does not scan the BAM.
+        """
+
+        def collect(bam):
+            out = []
+            for read in bam.fetch("*"):
+                out.append(read)
+                if len(out) >= limit:
+                    break
+            return out
+
+        return cls._read(collect)
 
     @classmethod
     def contigs(cls) -> dict[str, int]:
-        bam = cls.handle()
-        return dict(zip(bam.references, bam.lengths))
+        return cls._read(lambda bam: dict(zip(bam.references, bam.lengths)))

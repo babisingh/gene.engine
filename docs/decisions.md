@@ -351,3 +351,54 @@ That is agent-loop budget, not cosmetics.
 
 Pinned by `evals/run_contract_check.py`, which also pins that a refusal arrives with
 `is_error` false — a refusal is an answer, not a transport failure.
+
+---
+
+### D-018 · A dropped connection retries the whole read, never resumes it
+**2026-12-21**
+
+Reading a remote BAM over a long-lived HTTPS connection means connections drop. Observed
+twice in one session, both mid-query:
+
+```
+[E::bgzf_read_block] Failed to read BGZF header at offset 103910350439
+OSError: truncated file
+ConnectionAbortedError: [Errno 53] Software caused connection abort
+```
+
+Each one aborted a calibration run part-way through. An engine whose first principle is
+reading a remote BAM over range requests should not end a query because one connection
+dropped.
+
+**The fault arrives part-way through iteration, which is what makes this more than a retry
+loop.** Reads have already been collected when it hits. A retry that keeps them and carries
+on would silently drop every read between the break and the resume point, and return a short
+answer in the exact shape of a complete one. That is the worst outcome available here — worse
+than the error — so the retry discards everything it had and re-collects the region from
+scratch. Bounded at 3 attempts with 0.5 s and 2.0 s backoff; past that it raises rather than
+returning something short.
+
+The handle is reopened rather than reused: after a connection abort htslib has already torn
+down the connection underneath it.
+
+Two consequences worth stating:
+
+- **Reads are now serialised.** Reopening the handle safely means holding the lock across a
+  whole read, which also fixes a latent bug — a pysam `AlignmentFile` is not safe for
+  concurrent iteration, and two tools fetching at once over one handle would have corrupted
+  each other's iterators. The cost is small: a fetch is I/O-bound at ~5 s and all of them
+  shared one HTTPS connection anyway.
+- **A refusal is never retried.** `RegionError` and pysam's `ValueError` for an unknown
+  contig are answers, not transport faults. Retrying them would waste 2.5 s to produce the
+  same refusal, and the classification is pinned by test.
+
+`manifest` reports `transient_read_retries` for the process. A retried read is re-collected
+from scratch and never stitched from a partial one, so a non-zero count invalidates nothing
+— but a climbing count means the link is unreliable and queries are slower than they look.
+Putting it in the manifest rather than in every payload keeps provenance where provenance
+already lives.
+
+Also folded in: every read of the BAM now goes through `Reads`, the unplaced records
+included. `tools.py` had been calling `bam.fetch("*")` and reading `bam.mapped` off the
+handle directly, against what `bam.py`'s own docstring promised — and those calls were
+exactly the ones with no retry around them.

@@ -3,7 +3,7 @@
 **Read this first.** Durable status across sessions. Update it in the same turn as the work,
 not at the end of a session.
 
-Last updated: 2026-12-21 (blind test fixes; reference composition, unmapped visibility, payload contract)
+Last updated: 2026-12-21 (blind test fixes; reference composition, unmapped visibility, payload contract, read retry)
 
 ---
 
@@ -87,6 +87,7 @@ Next is step 1.6 — pointing Claude at it.
 | 1.5c | Fix the three semantic bugs + phasing join | ✅ **done** | CpG predicate, MAPQ<10 gate, coordinate bounds, `allele_specific_methylation` |
 | 1.5d | Reference composition + unmapped visibility | ✅ **done** | `reference_composition`, `unmapped_summary`; local UCSC tracks; `evals/run_reference_check.py` 17/17 |
 | 1.5e | Payload contract — objects, not JSON strings | ✅ **done** | D-017; `evals/run_contract_check.py` pins shape, schema and `_class` |
+| 1.5f | Retry dropped connections to the remote BAM | ✅ **done** | D-018; `evals/run_retry_check.py` 16/16 — pins that a retry returns the *same* reads, not a short answer |
 | 1.6 | Point Claude at it as MCP client (no gateway, no local model) | ⬜ todo | **the checkpoint — go/no-go on tool design** |
 | 1.7 | Write 50 eval questions | ✅ **done** | `evals/questions/phase1.yaml` — **52** questions, 4 injection fixtures, `evals/validate.py` |
 | 1.8 | Policy gateway | ⬜ todo | after 1.6 passes. Was blocked on the three §3 fixes — a gateway signs what the tools claim, so a quietly-wrong tool becomes a signed wrong answer. Unblocked now. |
@@ -227,17 +228,16 @@ Recorded so they are not lost. Full detail in `evals/blind-test-report.md` (bran
 | ~~B5~~ | ~~Every payload is double-encoded.~~ | ✅ **fixed** — tools return objects; output schema now describes one. Largest payload also 40% smaller. |
 | B6 | **`coefficient_of_variation` is caller-dependent.** | The caller picks the window and a smaller window always gives a larger CV, yet `mappability` judges CV against a fixed baseline. Now documented in `cv_note`, not fixed. |
 | B7 | **No ploidy or sex model.** | chrY reads at 0.31x baseline are flagged as a defect when one copy is the expected value. Now named in `cannot_distinguish`, which is honesty, not a fix. |
-| B8 | **Transient remote-read failures are not retried.** | A BGZF read failure against S3 aborted a calibration run mid-way. For a design whose first principle is reading a remote BAM over range requests, one dropped connection should not end a query. |
+| ~~B8~~ | ~~Transient remote-read failures are not retried.~~ | ✅ **fixed** — 3 attempts, handle reopened, whole read re-collected. Also serialised reads, fixing a latent concurrent-iteration bug. |
 
-B1, B2 and B5 are done. What remains (B3, B4, B6, B7, B8) are quality-of-interface problems
-rather than limits on what the engine may claim: no per-base threshold query, no read-level
-`pileup`, a caller-dependent CV, no ploidy model, and no retry on a dropped remote read.
+B1, B2, B5 and B8 are done. What remains — B3, B4, B6, B7 — are interface quality, not limits
+on what the engine may claim.
 
-**B8 is the one to do next.** It is not cosmetic: it bit twice in this session, aborting a
-calibration run mid-way both times, and an engine whose first principle is reading a remote
-BAM over range requests should not end a query because one connection dropped. B4 (`pileup`)
-is the largest remaining capability gap — without it there is no mismatch/NM figure, so
-"do my reads disagree with the reference here?" is answerable only through clipping.
+**B4 (`pileup`) is the largest remaining gap.** Without it there is no mismatch or NM figure,
+so "do my reads disagree with the reference here?" is answerable only through clipping, and
+there is no read-level view at all (Q021). B3 (a `bases_below(locus, depth)` threshold query)
+is small and would close the min_depth/window-mean confusion properly rather than by note.
+B6 and B7 are documented honestly in the payloads and can wait.
 
 ---
 

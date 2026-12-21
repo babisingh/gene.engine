@@ -1248,10 +1248,10 @@ def unmapped_summary(sample_size: int = UNMAPPED_SAMPLE) -> dict:
         raise RegionError("sample_size must be at least 1")
     sample_size = min(sample_size, UNMAPPED_SAMPLE_MAX)
 
-    bam = Reads.handle()
-    mapped = bam.mapped
-    unmapped = bam.unmapped
-    nocoord = bam.nocoordinate
+    counts = Reads.counts()
+    mapped, unmapped, nocoord = (
+        counts["mapped"], counts["unmapped"], counts["unplaced"]
+    )
     total = mapped + unmapped
 
     lengths: list[int] = []
@@ -1259,15 +1259,14 @@ def unmapped_summary(sample_size: int = UNMAPPED_SAMPLE) -> dict:
     seen = 0
     truncated = False
     try:
-        for read in bam.fetch("*"):
-            seen += 1
+        sampled = Reads.unplaced(sample_size)
+        seen = len(sampled)
+        truncated = unmapped > seen
+        for read in sampled:
             if read.query_length:
                 lengths.append(read.query_length)
             if read.has_tag("MM"):
                 with_mods += 1
-            if seen >= sample_size:
-                truncated = unmapped > seen
-                break
     except (ValueError, OSError) as exc:
         return _envelope(
             DERIVED,

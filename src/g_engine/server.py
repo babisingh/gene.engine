@@ -18,7 +18,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from . import annotation, config, tools
-from .bam import RegionError
+from .bam import Reads, RegionError
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 log = logging.getLogger("g.engine")
@@ -273,6 +273,14 @@ def manifest() -> dict[str, Any]:
                 "far above baseline — centromeres, satellite arrays, collapsed "
                 "repeats — which is exactly where a wide request is most likely "
                 "to be made. A refusal names a span that would fit."
+            ),
+            "transient_read_retries": Reads.stats()["transient_read_retries"],
+            "retries_note": (
+                "dropped connections to the remote BAM that were retried and "
+                "survived, this process. Non-zero does not invalidate any answer "
+                "— a retried read is re-collected from scratch, never stitched "
+                "from a partial one — but a climbing count means the link is "
+                "unreliable and queries are slower than they look."
             ),
             "modbase_note": (
                 "the declared modbase model produces 5mC and 5hmC only, yet the "
