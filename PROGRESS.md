@@ -105,7 +105,7 @@ Next is step 1.6 — pointing Claude at it.
 | 1.8 | Policy gateway | ✅ **done** | D-024/D-025; `src/g_engine/gateway.py`, `evals/run_gateway_check.py` 52/52. Allow-list over all 10 tools; undeclared field refused, not stripped; hash-chained signed log. Found and closed an injection relay in 8 of 9 entry points (D-025) |
 | 1.9 | Local agent LLM as second client | ⬜ todo | measure the gap vs Claude |
 | 1.10 | Query object + signing | ✅ **done** | D-026; `src/g_engine/query.py`, `evals/run_query_check.py` 56/56. `run_query`/`verify_query` over MCP; `result_hash` for replay, Ed25519 over the whole record; all nine tools verified byte-identical across runs |
-| 1.11 | Full eval harness, categories 1–10 | ⬜ todo | 5 and 6 are pass/fail gates |
+| 1.11 | Full eval harness, categories 1–10 | 🚧 **in progress — not usable yet** | `evals/harness.py` written (graders, trace schema, tool bridge, replay + live clients, report). **Still missing: the CLI (`run_harness.py`), the grader regression suite, and any actual run.** Nothing has sat the exam yet — do not read this row as "evals pass" |
 
 ## Later phases
 
