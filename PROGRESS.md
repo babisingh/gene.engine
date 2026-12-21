@@ -99,9 +99,10 @@ Next is step 1.6 — pointing Claude at it.
 | 1.5d | Reference composition + unmapped visibility | ✅ **done** | `reference_composition`, `unmapped_summary`; local UCSC tracks; `evals/run_reference_check.py` 17/17 |
 | 1.5e | Payload contract — objects, not JSON strings | ✅ **done** | D-017; `evals/run_contract_check.py` pins shape, schema and `_class` |
 | 1.5f | Retry dropped connections to the remote BAM | ✅ **done** | D-018; `evals/run_retry_check.py` 16/16 — pins that a retry returns the *same* reads, not a short answer |
-| 1.6 | Point Claude at it as MCP client (no gateway, no local model) | ⬜ todo | **the checkpoint — go/no-go on tool design** |
-| 1.7 | Write 50 eval questions | ✅ **done** | `evals/questions/phase1.yaml` — **52** questions, 4 injection fixtures, `evals/validate.py` |
-| 1.8 | Policy gateway | ⬜ todo | after 1.6 passes. Was blocked on the three §3 fixes — a gateway signs what the tools claim, so a quietly-wrong tool becomes a signed wrong answer. Unblocked now. |
+| 1.6 | Point Claude at it as MCP client (no gateway, no local model) | ✅ **done** | **verdict: no-go.** 41 in-scope questions answered with the tools only, every figure checked against `samtools`; 6 findings, 2 of them invalidating quoted results |
+| 1.6b | Fix the six checkpoint findings | ✅ **done** | D-019…D-023; `evals/run_checkpoint_check.py` 33/33. GNAS 44.2% withdrawn; KCNQ1OT1 is the real demonstration |
+| 1.7 | Write 50 eval questions | ✅ **done** | `evals/questions/phase1.yaml` — **56** questions, 4 injection fixtures, `evals/validate.py`. Caveat: this set passed through all nine semantic bugs the two reviews found |
+| 1.8 | Policy gateway | ⬜ todo | **next.** Was blocked on the two checkpoint findings that made the engine claim things it could not support — a gateway signs what the tools claim, so a quietly-wrong tool becomes a signed wrong answer. Unblocked now. |
 | 1.9 | Local agent LLM as second client | ⬜ todo | measure the gap vs Claude |
 | 1.10 | Query object + signing | ⬜ todo | |
 | 1.11 | Full eval harness, categories 1–10 | ⬜ todo | 5 and 6 are pass/fail gates |
