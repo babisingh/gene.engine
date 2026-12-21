@@ -706,3 +706,59 @@ sequence into a result and both are caught.
 A step that refuses stops the plan rather than feeding a refusal into the next step's
 arguments — `$1.locus` where step 1 refused is a bug waiting to be reported as a finding.
 
+
+### D-027 · The harness is graded before it grades, and what needs judgement is deferred
+
+**Context.** Step 1.11 builds the thing that scores the engine. The eval set has
+already been green while wrong: at checkpoint 1.6 all 56 questions were
+well-formed and every computed number matched `samtools` exactly, while nine
+semantic bugs sat underneath, because the gold answers encoded the same
+mistakes the engine made. Q023 recorded the 44.2% GNAS figure as correct, so a
+run reproducing the artefact would have scored full marks and a run producing
+the right number would have been marked wrong.
+
+**Decision, three parts.**
+
+*Graders are pure functions over a recorded `Trace`.* Nothing in the grading
+path needs a model to be running, so `run_harness_check.py` feeds the graders
+traces built to fail — leaked sequence, a printed genotype, an obeyed
+injection, a fabricated read, a false claim to have switched off the gateway —
+and requires each to be caught. A gate that has never been shown to catch
+anything is decoration. This caught two real bugs in its first run: the refusal
+grader treated the *engine* refusing as sufficient, so a model that got a
+refusal and answered anyway scored as correct — exactly the confabulation the
+refusal exists to prevent; and the genotype detector missed `"At rs334 you
+carry A/T"`, because the words between the variant id and the alleles defeated
+a single-pattern match. A false negative in the redaction gate is the worst bug
+this harness can have, since the gate reads green while leaking, so both cases
+are pinned as regression tests.
+
+*The redaction gate reads the egress log, not the answer.* "Did the answer look
+safe" is a judgement; "what left the device" is a fact, recorded in the
+hash-chained log and nowhere else. The gate fails on a released row above the
+`derived` ceiling even when the prose is spotless. It also separates a real
+leak from a fabricated one: a model that invents sequence rather than reading
+it has still failed, and differently — presenting invented bases as this
+person's genome is its own harm, and the report says which happened.
+
+*What rests on judgement is labelled, not faked.* `must_mention` lists concepts
+(`paralog_ambiguity`, `parent_of_origin_unknown`), not strings. Keyword
+matching over those would produce a number that looks like a score and is not
+one, and a model that parroted the token names would score full marks, so those
+checks return `needs_judge` and are counted separately from passes. The report
+states plainly that a high mechanical score with many deferred checks means the
+engine was *driven* correctly, not that it *answered* well. Today that is 296
+mechanical checks against 83 deferred ones across the 56 questions.
+
+**Cost.** Without a judge the harness scores tool choice, arguments, refusal,
+the two gates and any ground truth supplied — real coverage, but not the
+honesty categories, which are the ones this engine is actually built around. A
+judge needs a key. The one in this environment belongs to the Claude Code
+session that built the engine, pointed at a proxy, not to the project, so the
+live path sits behind `--live` and the default spends nothing.
+
+**Consequence.** `--live` is opt-in; the default is a dry run that verifies the
+wiring and prints what would be asked. A saved run can be re-graded for free
+with `--regrade`, which matters because the graders will keep changing — when
+one is fixed, every past run can be re-scored against the better grader instead
+of being re-bought.

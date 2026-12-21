@@ -44,7 +44,22 @@ PYTHONPATH=src .env/bin/python evals/run_checkpoint_check.py # checkpoint 1.6 fi
 PYTHONPATH=src .env/bin/python evals/run_gateway_check.py    # egress policy, needs network
 PYTHONPATH=src .env/bin/python evals/run_query_check.py      # signed query objects, needs network
 .env/bin/python evals/run_contract_check.py                  # payload shape over a live MCP session
+PYTHONPATH=src:evals .env/bin/python evals/run_harness_check.py  # the graders themselves, 67/67
+PYTHONPATH=src:evals .env/bin/python evals/run_harness.py        # dry run: wiring, spends nothing
 ```
+
+The last one is the eval harness. `--live` asks a model the 56 questions and
+costs tokens; without it the harness checks its own wiring and prints what it
+would ask. The redaction and injection categories are gates, not percentages —
+spec §11 sets them at zero — and the redaction gate reads the gateway's egress
+log rather than the wording of the answer, because what left the device is a
+fact and the answer's tone is not. `--regrade <run.json>` re-scores a saved run
+for free, so fixing a grader does not mean buying the run again.
+
+What the harness does *not* do is score the honesty categories by itself:
+`must_mention` lists concepts, not strings, and keyword-matching those would
+produce a number that looks like a score and is not one. Those checks come back
+`needs_judge` and are counted apart from the passes.
 
 ## Principles
 
