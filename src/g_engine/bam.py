@@ -10,6 +10,7 @@ and a lookup takes ~55 s instead of ~5 s. Measured, see PROGRESS.md.
 
 from __future__ import annotations
 
+import difflib
 import re
 import threading
 import urllib.request
@@ -64,6 +65,54 @@ def parse_locus(text: str) -> Locus:
             "Ask for a smaller window — the engine will not silently sample."
         )
     return Locus(chrom, start, end)
+
+
+def _suggest_contig(name: str, contigs: dict[str, int]) -> str:
+    """A hint when a contig name is wrong, built from the BAM's own header."""
+    # The common case is numeric continuation past 22, which is a different
+    # convention rather than a typo, so name the sex chromosomes explicitly.
+    numeric = {"chr23": "chrX", "chr24": "chrY", "chr25": "chrM",
+               "23": "chrX", "24": "chrY", "25": "chrM"}
+    if name in numeric and numeric[name] in contigs:
+        return f". Did you mean {numeric[name]}?"
+    near = difflib.get_close_matches(name, list(contigs), n=3, cutoff=0.6)
+    if near:
+        return f". Did you mean: {', '.join(near)}?"
+    if not name.startswith("chr") and f"chr{name}" in contigs:
+        return f". Did you mean chr{name}?"
+    return f". This BAM uses names like {', '.join(list(contigs)[:3])}"
+
+
+def resolve_bounds(locus: Locus) -> tuple[Locus, str | None]:
+    """Check a locus against the BAM header before anything reads from it.
+
+    A coordinate past the end of a contig cannot exist. Returning an empty
+    region for one would present it in the exact shape of a real zero-coverage
+    finding, and under principle 5 ("absence is a result") a reader has every
+    reason to take that for a deletion. So: refuse what cannot exist, clamp what
+    merely overruns, and say which happened.
+    """
+    contigs = Reads.contigs()
+    if locus.chrom not in contigs:
+        raise RegionError(
+            f"{locus.chrom} is not a contig in this BAM"
+            + _suggest_contig(locus.chrom, contigs)
+        )
+    length = contigs[locus.chrom]
+    if locus.start > length:
+        raise RegionError(
+            f"{locus.chrom} is {length:,} bp long, so position {locus.start:,} "
+            "does not exist. This is not an empty region — the coordinate is "
+            "off the end of the contig."
+        )
+    if locus.end > length:
+        clamped = Locus(locus.chrom, locus.start, length)
+        return clamped, (
+            f"requested end {locus.end:,} is past the end of {locus.chrom} "
+            f"({length:,} bp); the region was clamped to {clamped}. Figures "
+            "below describe the clamped region only."
+        )
+    return locus, None
 
 
 def _ensure_index(flowcell: str) -> Path:
@@ -129,9 +178,20 @@ class Reads:
                 continue
             out.append(read)
             if len(out) > config.MAX_READS:
+                # Reads come back ordered by start position, so the position we
+                # reached is how far the ceiling got us. Turning that into a
+                # concrete span is the difference between a refusal a caller can
+                # act on and one it has to guess against.
+                reached = (read.reference_start or locus.start) + 1
+                span = max(reached - locus.start, 1)
                 raise RegionError(
-                    f"region has more than {config.MAX_READS:,} reads; "
-                    "ask for a smaller window"
+                    f"region has more than {config.MAX_READS:,} overlapping "
+                    f"reads, which is the ceiling. The first {config.MAX_READS:,} "
+                    f"fell within about {span:,} bp of {locus.chrom}:"
+                    f"{locus.start:,}, so ask for a window of that order — e.g. "
+                    f"{locus.chrom}:{locus.start:,}-{locus.start + span:,}. "
+                    "Depth here is high, which is why a span well inside the "
+                    f"{config.MAX_REGION_BP:,} bp limit still exceeds it."
                 )
         return out
 

@@ -22,6 +22,12 @@ async def main():
                 ("mappability", {"locus": "chr5:70925030-70953942"}),
                 ("resolve_locus", {"gene": "NOTAGENE"}),
                 ("region_summary", {"locus": "chr1:1-9000000"}),
+                # The three fixed behaviours, over the wire.
+                ("region_summary", {"locus": "chr17:999999999-1000000000"}),
+                ("region_summary", {"locus": "chr23:1-100000"}),
+                ("methylation_profile", {"locus": "chr3:36991350-36993850",
+                                         "context": "CpG", "summary_only": True}),
+                ("allele_specific_methylation", {"locus": "chr20:58839748-58911192"}),
             ]:
                 res = await s.call_tool(name, args)
                 txt = getattr(res.content[0], "text", str(res.content[0]))

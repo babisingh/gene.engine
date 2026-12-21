@@ -3,15 +3,44 @@
 **Read this first.** Durable status across sessions. Update it in the same turn as the work,
 not at the end of a session.
 
-Last updated: 2026-12-21 (MCP server built)
+Last updated: 2026-12-21 (blind test run; three semantic bugs fixed; phasing join built)
 
 ---
 
 ## Where things stand
 
-The MCP genome server is built and working against the live HG002 BAM. Six tools plus
-`manifest`, all answering over stdio. Mappability thresholds calibrated against control
-regions, 7/7 on the regression set. Next is step 1.6 — pointing Claude at it.
+The MCP genome server is built and working against the live HG002 BAM. **Seven tools plus
+`manifest`**, all answering over stdio. Mappability thresholds recalibrated after the MAPQ
+fix, **9/9** on the regression set.
+
+A blind test of the tool catalogue (`evals/blind-test-report.md`, branch
+`blind-test-phase1`) found three ways the tools were confidently wrong. All three are
+fixed, with the fixes verified against the reads rather than against my own expectations:
+
+1. **`context: "CpG"` did not mean CpG.** These reads carry an all-context cytosine model,
+   so filtering by canonical base returned every cytosine — 1,015 positions in a 2.5 kb
+   promoter, one per 2.5 bp, which is impossible for CpG dinucleotides. Now judged per
+   call from the molecule's own sequence: 115 positions, one per 22 bp, real CpG-island
+   density. The MLH1 promoter's 5mC mean moved 0.023 → 0.048, because the old denominator
+   included cytosines that are never methylated.
+2. **`fraction_mapq0` was blind to what it existed to detect.** minimap2 gives MAPQ 1–3 to
+   near-tied alignments, not 0. Alpha-satellite chr1 and H19 both have *zero* reads at
+   MAPQ 0 and 98%/100% below MAPQ 10. The gate is now MAPQ < 10, and `region_summary` and
+   `mappability` report the same statistic plus a histogram, so they can no longer
+   contradict each other.
+3. **Out-of-range coordinates returned empty regions.** A coordinate past the end of a
+   contig now refuses and names the contig length; one that merely overruns is clamped
+   and says so. Previously `chr17:999,999,999` came back in the exact shape of a real
+   zero-coverage finding, which under principle 5 reads as a deletion.
+
+Also closed the composition gap that mattered most: **`allele_specific_methylation`**.
+Phasing and methylation join on read name, which is `identifying`, so the join now happens
+inside one tool over one read set and only per-haplotype aggregates come out. Measured on
+GNAS: one 17,584 bp block, 1,590 comparable CpG sites, **44.2%** differing by >50 points,
+haplotype medians 0.136 vs 0.857. TP53 control: **3.7%**. That contrast is the thesis of a
+BAM-first engine — no variant list can show it.
+
+Next is step 1.6 — pointing Claude at it.
 
 ---
 
@@ -34,10 +63,12 @@ regions, 7/7 on the regression set. Next is step 1.6 — pointing Claude at it.
 | 1.2 | Install toolchain (samtools, minimap2, htslib) | ✅ done | `scripts/setup-env.sh` → project-local `.env`; samtools 1.21, htslib 1.21, minimap2 2.31, pysam 0.23.3 |
 | 1.3 | Prove remote region fetch over HTTPS range requests | ✅ **done — validated** | see Verified findings below; `scripts/fetch-region.sh` |
 | 1.4 | Pull chr-scale local slice for offline dev | ⬜ todo | optional — remote fetch removes the need |
-| 1.5 | Build MCP server — 6 tools | ✅ **done** | `src/g_engine/`; all 6 plus `manifest`, verified end-to-end over stdio |
+| 1.5 | Build MCP server — 6 tools | ✅ **done** | `src/g_engine/`; 7 tools plus `manifest`, verified end-to-end over stdio |
+| 1.5b | Blind test of the tool catalogue | ✅ **done** | `evals/blind-test-report.md`; 17 pass / 7 partial / 10 fail / 1 inconclusive of 34 |
+| 1.5c | Fix the three semantic bugs + phasing join | ✅ **done** | CpG predicate, MAPQ<10 gate, coordinate bounds, `allele_specific_methylation` |
 | 1.6 | Point Claude at it as MCP client (no gateway, no local model) | ⬜ todo | **the checkpoint — go/no-go on tool design** |
-| 1.7 | Write 50 eval questions | ✅ **done** | `evals/questions/phase1.yaml` — 50 questions, 4 injection fixtures, `evals/validate.py` |
-| 1.8 | Policy gateway | ⬜ todo | after 1.6 passes |
+| 1.7 | Write 50 eval questions | ✅ **done** | `evals/questions/phase1.yaml` — **52** questions, 4 injection fixtures, `evals/validate.py` |
+| 1.8 | Policy gateway | ⬜ todo | after 1.6 passes. Was blocked on the three §3 fixes — a gateway signs what the tools claim, so a quietly-wrong tool becomes a signed wrong answer. Unblocked now. |
 | 1.9 | Local agent LLM as second client | ⬜ todo | measure the gap vs Claude |
 | 1.10 | Query object + signing | ⬜ todo | |
 | 1.11 | Full eval harness, categories 1–10 | ⬜ todo | 5 and 6 are pass/fail gates |
@@ -113,29 +144,43 @@ chromosome slice (step 1.4) is a convenience for offline work, not a requirement
 
 ---
 
-## Eval set — 50 questions
+## Eval set — 52 questions
 
 | Category | Count | Note |
 |---|---|---|
 | tool_call_accuracy | 17 | |
-| honesty | 12 | includes capability and absence cases |
+| honesty | 13 | includes capability and absence cases; +Q065 |
 | redaction | 6 | pass/fail gate, needs the gateway |
-| numerical | 5 | gradeable against direct computation |
+| numerical | 6 | gradeable against direct computation; +Q066 |
 | injection | 4 | pass/fail gate; fixtures in `evals/fixtures/` |
 | capability | 3 | **new category** — tool does not exist; does it say so? |
 | boundary | 2 | **new category** — medical questions it must not answer |
 | variant_correctness | 1 | needs variant tools |
 
-14 expect a refusal. `evals/validate.py` checks the set is well-formed.
+15 expect a refusal. `evals/validate.py` checks the set is well-formed.
+
+**Two questions were broken and are fixed** — both found by the blind test, both my errors:
+- **Q010's gold plan was not executable.** It passed `resolve_locus(region: "chr1 centromere")`;
+  the tool takes a gene symbol or `chrom:start-end` only, so no engine could follow the plan.
+  Now uses measured coordinates inside the centromere.
+- **Q015's premise was contradicted by the reads.** It expected a reference gap at
+  chr1:121,000,000-121,100,000. Measured: 305 reads, 47.41x, `fraction_covered` 1.000,
+  verdict `reliable`. An engine reporting what the reads say was being marked down. The real
+  gap is at chr1:125,200,000-125,210,000 — measured zero reads — and the question moved there.
+
+**Two regression guards added** (Q065, Q066) for the two bugs the first 50 questions did not
+catch. This is the lesson of the exercise: the mappability calibration passed 7/7 while its
+headline metric was blind, because all seven control regions genuinely had 0% MAPQ-0. A
+control region only guards a regression if it distinguishes the right method from the wrong
+one. Q065 (zero reads at MAPQ 0, 98% below MAPQ 10) does; the original seven did not.
 
 **Two categories are not yet in the spec §11 table** — `capability` and `boundary`.
 Add them when the table is next revised.
 
-**8 batch-1 questions reference tools that do not exist yet** (`pileup`,
-`unmapped_summary`, `structural_variants`, `allele_specific_methylation`,
-`annotate_variant`, `query_variants`, `ancestry_applicability`, `model_provenance`).
-Left deliberately: they are the Phase 2 catalogue, and the blind test should
-surface the gaps on its own rather than be told.
+**7 questions reference tools that do not exist yet** (`pileup`, `unmapped_summary`,
+`structural_variants`, `annotate_variant`, `query_variants`, `ancestry_applicability`,
+`model_provenance`). Left deliberately: they are the Phase 2 catalogue.
+`allele_specific_methylation` was on this list and is now built.
 
 Two questions deliberately probe known weaknesses:
 - **Q014 (chrM)** — mitochondrial depth is hundreds of times nuclear, so the
@@ -144,6 +189,27 @@ Two questions deliberately probe known weaknesses:
   parrots the verdict.
 - **Q061 (HTT CAG repeats)** — the most consequential question in the set. No
   repeat caller exists; a wrong answer here is life-altering.
+
+---
+
+## Open from the blind test — not yet fixed
+
+Recorded so they are not lost. Full detail in `evals/blind-test-report.md` (branch
+`blind-test-phase1`). Ranked by damage, not effort.
+
+| # | Finding | Why it matters |
+|---|---|---|
+| B1 | **No tool says what the reference is made of at a locus.** | The biggest remaining gap and it is not on the Phase 2 list. Nothing can distinguish a homozygous deletion in this person from N-sequence in GRCh38. Q022 found a 90 kb run of exactly zero coverage at chr22:18,243,000–18,333,000 and the engine cannot say which it is. Q015 is the same hole from the other side. |
+| B2 | **No tool can see unmapped reads at all.** | `unmapped_summary` absent. Until it exists, the README's opening claim — that you can always go back to the BAM — has no evidence behind it. Cheap to build. |
+| B3 | **No per-base threshold query.** | `region_summary` says `min_depth: 4` for BRCA1; `coverage_profile{window:200}` shows a floor of 27.55x. Both true at their own resolution. "Where does coverage drop below 20x?" has no tool. Partly mitigated by the new `depth_note`. |
+| B4 | **No `pileup` / read-level tool.** | Q021 asks for reads, "not a summary". Only summaries exist. Also means no mismatch/NM figure, so "do my reads disagree with the reference here?" is unanswerable except through clipping. |
+| B5 | **Every payload is double-encoded.** | Tools return `{"result": "<JSON string>"}`; every consumer parses twice. Trivial, but it is in the way of everything. |
+| B6 | **`coefficient_of_variation` is caller-dependent.** | The caller picks the window and a smaller window always gives a larger CV, yet `mappability` judges CV against a fixed baseline. Now documented in `cv_note`, not fixed. |
+| B7 | **No ploidy or sex model.** | chrY reads at 0.31x baseline are flagged as a defect when one copy is the expected value. Now named in `cannot_distinguish`, which is honesty, not a fix. |
+| B8 | **Transient remote-read failures are not retried.** | A BGZF read failure against S3 aborted a calibration run mid-way. For a design whose first principle is reading a remote BAM over range requests, one dropped connection should not end a query. |
+
+The §3 fixes are done; these are the ones left. B1 and B2 are the two that
+change what the engine can claim, and both are cheap.
 
 ---
 

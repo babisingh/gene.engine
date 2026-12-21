@@ -13,7 +13,7 @@ import sys
 
 from g_engine import annotation, tools
 
-# gene, expected verdict, why it is in the set
+# gene (or explicit region), expected verdict, why it is in the set
 CASES = [
     ("TP53", "reliable", "ordinary single-copy gene"),
     ("HBB", "reliable", "ordinary single-copy gene"),
@@ -22,21 +22,32 @@ CASES = [
     ("HLA-DRB1", "unreliable", "hypervariable; reads differ from the reference"),
     ("PMS2", "reliable", "has a pseudogene, but long reads resolve it"),
     ("NBPF1", "unreliable", "segmental duplication; collapsed repeats"),
+    # The two the MAPQ-0 metric was blind to. Both have ZERO reads at MAPQ 0 and
+    # 98-100% below MAPQ 10, so they are the regression that matters most: if a
+    # future change reverts the placement metric to "MAPQ == 0", these flip to
+    # reliable while every read in them is unplaceable.
+    ("chr1:123000000-123010000", "unreliable", "alpha satellite; 98% below MAPQ 10, none at 0"),
+    ("chr11:1995176-2001466", "unreliable", "H19; every read below MAPQ 10, none at 0"),
 ]
 
 
 def main() -> int:
     passed = 0
-    print(f"{'':6}{'gene':10} {'expected':12} {'got':12} reason")
+    print(f"{'':6}{'region':26} {'expected':12} {'got':12} metrics / first reason")
     for gene, expected, why in CASES:
-        locus, _ = annotation.lookup(gene)
-        result = tools.mappability(locus.compact)
+        if ":" in gene:
+            region = gene
+        else:
+            region = annotation.lookup(gene)[0].compact
+        result = tools.mappability(region)
         got = result["verdict"]
         ok = got == expected
         passed += ok
         print(
-            f"{'PASS' if ok else 'FAIL':6}{gene:10} {expected:12} {got:12} "
-            f"{result['reasons'][0][:58]}"
+            f"{'PASS' if ok else 'FAIL':6}{gene:26} {expected:12} {got:12} "
+            f"mapq<10={result.get('fraction_mapq_below_10', 0):.4f} "
+            f"mapq0={result.get('fraction_mapq0', 0):.4f}  "
+            f"{result['reasons'][0][:46]}"
         )
         if not ok:
             print(f"       ^ {why}")

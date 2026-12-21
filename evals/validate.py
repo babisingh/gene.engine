@@ -26,6 +26,7 @@ KNOWN_TOOLS = {
     "mappability",
     "methylation_profile",
     "phase_region",
+    "allele_specific_methylation",
     "manifest",
 }
 
@@ -35,7 +36,6 @@ FUTURE_TOOLS = {
     "query_variants",
     "annotate_variant",
     "structural_variants",
-    "allele_specific_methylation",
     "pileup",
     "unmapped_summary",
     "ancestry_applicability",

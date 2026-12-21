@@ -53,24 +53,39 @@ MAX_READS = 20_000
 EXPECTED_DEPTH = 53.0
 
 # Mappability thresholds, calibrated 2026-12-21 against measured control regions
-# rather than guessed. Measurements (HG002, PAW70337):
+# rather than guessed, then re-measured after the MAPQ fix. Measurements
+# (HG002, PAW70337) — note the two right-hand columns:
 #
-#   gene      expectation        mapq0    clip     cv     depth
-#   TP53      easy              0.0000   0.0202   0.067    52.9
-#   HBB       easy              0.0000   0.0210   0.036    52.5
-#   ACTB      easy              0.0000   0.0249   0.032    55.8
-#   SMN1      paralog           0.0886   0.0651   0.404    31.8
-#   HLA-DRB1  hypervariable     0.0000   0.2331   0.318    53.2
-#   PMS2      pseudogene        0.0000   0.0282   0.070    56.5
-#   NBPF1     segmental dup     0.0042   0.0279   0.196   132.2
+#   region            expectation      MAPQ=0   MAPQ<10    clip     cv    depth
+#   TP53              easy             0.0000   0.0000   0.0202  0.067    52.9
+#   HBB               easy             0.0000   0.0000   0.0210  0.036    52.5
+#   ACTB              easy             0.0000   0.0000   0.0249  0.032    55.8
+#   PMS2              pseudogene       0.0000   0.0654   0.0282  0.070    56.5
+#   HLA-DRB1          hypervariable    0.0000   0.0168   0.2331  0.318    53.2
+#   NBPF1             segmental dup    0.0042   0.0463   0.0279  0.196   132.2
+#   SMN1              paralog          0.0886   0.4177   0.0651  0.404    31.8
+#   alpha-sat chr1    satellite        0.0000   0.9844   0.5460  0.175     ~47
+#   H19               low coverage     0.0000   1.0000   -       0.542     5.1
 #
-# Note the baseline for an easy region is literally 0% MAPQ 0, so any appreciable
-# value is abnormal. HLA-DRB1 is caught by clipping alone (reads genuinely differ
-# from the reference) and NBPF1 by excess depth (collapsed repeats), which is why
-# both signals are needed — neither MAPQ nor evenness alone would catch both.
+# The MAPQ=0 column is why the original metric was wrong. Alpha-satellite chr1
+# and H19 have *no* reads at MAPQ 0 at all, yet 98% and 100% of their reads sit
+# below MAPQ 10: minimap2 gives 1-3 to a read with a near-tied secondary
+# alignment, not 0. The old gate reported 0.0% placement trouble in the most
+# degenerate sequence in the genome and would have called it reliable had its
+# clipping been normal. The gate is now MAPQ < 10.
+#
+# Threshold placement: the three unambiguous easy regions measure exactly
+# 0.0000. PMS2 has a known pseudogene and is still resolved by long reads at
+# 0.0654. Everything genuinely unresolvable measures 0.42 or more. So the
+# boundary between "resolvable despite a paralog" and "not resolvable" lies in
+# the measured gap 0.0654 -> 0.4177, and the thresholds sit inside it.
+#
+# HLA-DRB1 is caught by clipping alone (reads genuinely differ from the
+# reference) and NBPF1 by excess depth (collapsed repeats), which is why all
+# the signals are needed — no single one catches every case.
 MAPPABILITY_THRESHOLDS = {
-    "mapq0_caution": 0.01,
-    "mapq0_strong": 0.05,
+    "mapq_lt10_caution": 0.08,
+    "mapq_lt10_strong": 0.25,
     "clip_caution": 0.05,
     "clip_strong": 0.15,
     "cv_caution": 0.15,

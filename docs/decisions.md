@@ -149,3 +149,101 @@ g.engine/
   evals/questions/   eval set
   scripts/           setup and data acquisition
 ```
+
+---
+
+### D-011 · CpG context is read from the reads, not from a reference FASTA
+**2026-12-21**
+
+These reads carry an **all-context** cytosine model (`MM:Z:C+m`, not `CG+m`), so a
+modification call does not imply a CpG dinucleotide. Deciding whether a call sits in CpG
+context needs sequence, and there were three ways to get it:
+
+1. A local reference FASTA — correct, but 3 GB and not currently held.
+2. A reference API (UCSC, Ensembl) — one HTTPS call per query.
+3. The reads themselves — each read carries its own sequence.
+
+**Option 3.** Option 2 is disqualified on privacy grounds, not convenience: sending loci to
+a third party leaks *which regions this person is examining*, which is close to leaking what
+they are worried about. The genome never leaves the device, and neither should the queries.
+Option 3 also judges the dyad on the molecule that was actually measured, so a variant that
+destroys a CpG is handled correctly per allele rather than per reference.
+
+The cost is that it cannot report CpGs with **no** coverage, so there is no denominator for
+"CpGs in this window" independent of the data. A local reference in Phase 2 gives that, and
+should be cross-checked against modkit at the same time.
+
+Mechanics, verified against these reads rather than assumed: pysam reports modification
+positions in the coordinates of the *stored* read sequence, which is reference-oriented, so
+on a reverse-strand read the called cytosine appears as a `G` (30/30 sampled calls on
+reverse reads sit on a G; 30/30 on forward reads sit on a C). The dyad test is therefore
+`seq[q+1] == "G"` on a forward read and `seq[q-1] == "C"` on a reverse one.
+
+Effect: the MLH1 promoter goes from 1,015 "CpG" positions to 115, i.e. from one per 2.5 bp
+— impossible — to one per 22 bp, which is real CpG-island density. The 5mC mean fraction
+rises 0.023 → 0.048, because the old denominator was full of cytosines that are never
+methylated in somatic DNA.
+
+---
+
+### D-012 · Ambiguous placement is MAPQ < 10, not MAPQ == 0
+**2026-12-21**
+
+minimap2 assigns MAPQ 1–3 to a read with a near-tied secondary alignment, not 0. A gate on
+`MAPQ == 0` therefore misses exactly the case it exists to catch. Measured on this sample:
+
+| region | MAPQ = 0 | MAPQ < 10 |
+|---|---|---|
+| alpha satellite chr1:123,000,000-123,010,000 | **0.0000** | 0.9844 |
+| H19 chr11:1,995,176-2,001,466 | **0.0000** | 1.0000 |
+
+Both have *no* reads at MAPQ 0 while 98% and 100% of their reads are effectively
+unplaceable. The old gate reported a 0.0% placement problem in the most degenerate sequence
+in the genome.
+
+The threshold sits in a measured gap: three unambiguous easy regions score exactly 0.0000,
+PMS2 (real pseudogene, still resolved by long reads) scores 0.0654, and everything genuinely
+unresolvable scores 0.42 or more. Caution at 0.08 and strong at 0.25 lie inside the gap
+0.0654 → 0.4177 rather than being chosen to fit.
+
+`region_summary` and `mappability` now compute this from the same helper and both emit a
+MAPQ histogram, because the two tools previously reported contradictory pictures of the same
+locus and only one of them was the one callers were told to trust.
+
+---
+
+### D-013 · The phasing/methylation join lives inside one tool
+**2026-12-21**
+
+Allele-specific methylation needs phase and modification calls joined per read. The join key
+is the read name, which is `identifying` — so publishing it from `phase_region` would make a
+`derived` tool `identifying` and give the gateway an outbound path to read-level data.
+
+So the join happens inside `allele_specific_methylation`: one read set, one pass, phasing and
+MM/ML parsing together, and only per-haplotype aggregates come out. **No tool emits
+read-name → haplotype.** `phase_region` followed by `methylation_profile` is deliberately not
+composable; the server instructions say so, because a model that produces an allele-specific
+claim from those two calls has invented it.
+
+This is the capability that justifies a BAM-first engine. Measured on GNAS: one 17,584 bp
+block, 1,590 comparable CpG sites, 44.2% differing by more than 50 points, haplotype medians
+0.136 and 0.857. TP53 control: 3.7%. A variant list cannot show either number.
+
+It reports that the alleles differ, **not** which parent each came from. Parent of origin
+needs trio data — HG003 and HG004 are available for this sample — or an ICR prior. Phase 2.
+
+---
+
+### D-014 · Flags are observations; causes are named as unknown
+**2026-12-21**
+
+`mappability` asserted mechanisms it could not know — chrM's high depth was reported as
+"the hallmark of collapsed repeats piling reads up here", when it is simply that cells carry
+many mitochondria, and chrY's 0.31x depth was flagged as a defect when one copy is the
+expected value in a male sample. A confident false cause is worse than no cause, because
+nothing downstream can override it.
+
+Flags now state what was measured and nothing else. A `cannot_distinguish` list names what
+the tool has no model for — ploidy, sex, organelle copy number, copy-number variation — and
+on chrM, chrX and chrY it says outright that the flagged depth is expected. The verdict is
+unchanged; the explanation is now the narrator's to make.

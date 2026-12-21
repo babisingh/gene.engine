@@ -229,7 +229,7 @@ Privacy classes: **P** public · **D** derived · **I** identifying (never cross
 | `region_summary(locus)` | Depth, read count, length distribution, strand balance, MAPQ distribution | D |
 | `coverage_profile(locus, window)` | Per-window depth array | D |
 | `pileup(locus)` | Per-base base counts and quality | D |
-| `mappability(locus)` | Mappability score, dark-region flag, why | D |
+| `mappability(locus)` | Trust verdict from ambiguous placement (MAPQ < 10), clipping, supplementary alignments, evenness, depth vs baseline; plus `cannot_distinguish` | D |
 | `read_detail(locus, read_id)` | One read: length, CIGAR summary, tags | D |
 | `read_sequence(locus, read_id)` | Actual bases | **I** |
 | `supplementary_alignments(locus)` | Split/chimeric reads touching this locus | D |
@@ -277,8 +277,8 @@ rather than present one number with uniform confidence.
 
 | Tool | Returns | Class |
 |---|---|---|
-| `methylation_profile(locus, context)` | Per-CpG modification fraction and depth | D |
-| `allele_specific_methylation(locus)` | Methylation split by haplotype | D |
+| `methylation_profile(locus, context)` | Modification fraction and depth per site. `context`: `CpG` (true dyad context, read from the molecules), `any_C` (all-context), `6mA`, `all` | D |
+| `allele_specific_methylation(locus, context)` | Methylation split by haplotype. Phases and reads modifications in one pass; the read-name join never surfaces (D-013) | D |
 | `imprinting_check(locus)` | Expected vs observed allelic methylation at known ICRs | D |
 | `methylation_summary(gene_set)` | Promoter methylation across a gene list | D |
 
@@ -568,7 +568,8 @@ them. The Ashkenazi trio (HG003, HG004) is in the same release for the Phase 4 f
    htslib can pull a single locus over HTTPS without downloading 306 GB
 3. Pull a chromosome-scale slice locally for offline work
 4. Build the MCP server with six tools only: `resolve_locus`, `region_summary`,
-   `coverage_profile`, `mappability`, `methylation_profile`, `phase_region`
+   `coverage_profile`, `mappability`, `methylation_profile`, `phase_region`,
+   `allele_specific_methylation`
 5. Point Claude at it as the MCP client — no gateway yet, no local model
 6. Write 50 of the 200 eval questions and see what breaks
 7. Then build the gateway

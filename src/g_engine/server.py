@@ -35,8 +35,16 @@ How to use them well:
   region. If it says unreliable, say so instead of answering.
 - Call `phase_region` before describing anything as allele-specific, or two variants
   as being on the same or opposite copies.
+- For methylation that differs between the two copies — imprinting, allele-specific
+  silencing — call `allele_specific_methylation`, not `phase_region` and
+  `methylation_profile` separately. They cannot be joined after the fact.
 - A result saying no reads, no heterozygous sites, or "refused" is a real answer.
   Report it. Do not retry with a different region hoping for something better.
+
+Two things these tools will not do for you: they do not know ploidy, sex or
+organelle copy number, so read `cannot_distinguish` before treating a depth flag
+as a defect; and haplotype 1 and 2 are arbitrary labels that cannot be assigned to
+a parent without trio data.
 
 Every number comes from the reads. Report coverage and reliability alongside any
 claim, and never state more certainty than the depth supports. These tools do not
@@ -103,25 +111,76 @@ def coverage_profile(locus: str, window: int = 100) -> str:
 def mappability(locus: str) -> str:
     """Judge whether a region's alignments can be trusted.
 
-    Returns a verdict (reliable / caution / unreliable) with reasons, from MAPQ-0
-    fraction, soft clipping, supplementary alignments and coverage evenness.
-    Call this before making any confident claim about a repetitive or
-    paralogous region — SMN1, HLA, segmental duplications.
+    Returns a verdict (reliable / caution / unreliable) with reasons, from the
+    fraction of reads below MAPQ 10, soft clipping, supplementary alignments,
+    coverage evenness and depth against the genome baseline. Call this before
+    making any confident claim about a repetitive or paralogous region — SMN1,
+    HLA, segmental duplications.
+
+    The flags are observations, not causes. `cannot_distinguish` lists what this
+    tool has no model for — ploidy, organelle copy number, copy-number variation
+    — and on chrM, chrX and chrY it says outright that unusual depth is expected.
     """
     return _run(tools.mappability, locus=locus)
 
 
 @mcp.tool()
-def methylation_profile(locus: str, context: str = "CpG", min_depth: int = 5) -> str:
+def methylation_profile(
+    locus: str,
+    context: str = "CpG",
+    min_depth: int = 5,
+    summary_only: bool = False,
+) -> str:
     """Per-site DNA modification fractions from the reads' MM/ML tags.
 
     Nanopore calls modifications during basecalling, so these exist at every
-    covered site — not only where a variant was called. `context` may be "CpG"
-    (cytosine modifications: 5mC, 5hmC), "6mA", or "all". Modification types
-    present but excluded by the filter are still reported.
+    covered site — not only where a variant was called.
+
+    `context` selects which sites count:
+      "CpG"   cytosines in a CG dinucleotide — what is normally meant by
+              "methylation", and the only context in which promoter or
+              CpG-island figures are interpretable.
+      "any_C" every cytosine call the basecaller emits, all-context. About five
+              times as many sites as "CpG"; dilutes island measurements.
+      "6mA"   adenine modifications. See the provenance_warning if any appear.
+      "all"   everything.
+
+    Set `summary_only` to skip the per-site table when only the aggregate is
+    wanted — the table can run to tens of thousands of rows.
     """
     return _run(
-        tools.methylation_profile, locus=locus, context=context, min_depth=min_depth
+        tools.methylation_profile,
+        locus=locus,
+        context=context,
+        min_depth=min_depth,
+        summary_only=summary_only,
+    )
+
+
+@mcp.tool()
+def allele_specific_methylation(
+    locus: str, context: str = "CpG", min_depth: int = 5
+) -> str:
+    """Compare methylation between the two haplotypes at a locus.
+
+    Phases the reads and reads their modification calls in one pass, joining the
+    two on read identity internally, and reports per-haplotype methylation plus
+    the per-site difference. This is the question a variant list cannot answer:
+    at an imprinted locus (GNAS, H19/IGF2, SNRPN) the two alleles carry different
+    methylation and no genotype table shows it.
+
+    Use this instead of calling `phase_region` and `methylation_profile`
+    separately — their outputs cannot be joined, by design, because the join key
+    is the read name.
+
+    Reports that the alleles differ, not which parent each came from. Check
+    `n_blocks` is 1: haplotype labels do not carry across phase blocks.
+    """
+    return _run(
+        tools.allele_specific_methylation,
+        locus=locus,
+        context=context,
+        min_depth=min_depth,
     )
 
 
@@ -149,6 +208,21 @@ def manifest() -> str:
             "genes_in_annotation": annotation.gene_count(),
             "annotation_source": "UCSC refGene (hg38)",
             "max_region_bp": config.MAX_REGION_BP,
+            "max_reads_per_region": config.MAX_READS,
+            "limits_note": (
+                f"a region is refused above {config.MAX_REGION_BP:,} bp OR above "
+                f"{config.MAX_READS:,} overlapping reads, whichever binds first. "
+                "At this sample's baseline depth (~53x, ~23 kb reads) the span "
+                "limit binds first. The read ceiling binds only where depth is "
+                "far above baseline — centromeres, satellite arrays, collapsed "
+                "repeats — which is exactly where a wide request is most likely "
+                "to be made. A refusal names a span that would fit."
+            ),
+            "modbase_note": (
+                "the declared modbase model produces 5mC and 5hmC only, yet the "
+                "reads also carry 6mA calls. The discrepancy is unresolved; 6mA "
+                "figures from this BAM should not be treated as measurements."
+            ),
             "_class": "public",
         },
         indent=2,

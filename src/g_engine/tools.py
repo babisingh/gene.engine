@@ -1,4 +1,4 @@
-"""The six Phase 1 tools.
+"""The Phase 1 tools.
 
 Each returns a plain dict carrying a privacy class (`_class`), so the policy gateway
 can decide what may leave the device without inspecting values. Classes:
@@ -9,15 +9,22 @@ can decide what may leave the device without inspecting values. Classes:
 
 Nothing here calls a language model. Every number is computed from the reads
 (spec §1, principle 2).
+
+A blind test of this catalogue (evals/blind-test-report.md) found three ways the
+tools could be confidently wrong. All three are fixed here and the fixes are
+commented where they live, because each one was a case of a plausible-looking
+number with a wrong method behind it — the failure mode this engine exists to
+avoid.
 """
 
 from __future__ import annotations
 
 import statistics
 from collections import Counter, defaultdict
+from typing import Callable
 
 from . import annotation, config
-from .bam import Locus, Reads, RegionError, parse_locus
+from .bam import Locus, Reads, RegionError, parse_locus, resolve_bounds
 
 PUBLIC, DERIVED, IDENTIFYING = "public", "derived", "identifying"
 
@@ -37,8 +44,16 @@ def _envelope(cls: str, **payload) -> dict:
     return payload
 
 
-def _as_locus(locus: str | Locus) -> Locus:
-    return locus if isinstance(locus, Locus) else parse_locus(locus)
+def _region(locus: str | Locus) -> tuple[Locus, dict]:
+    """Parse a locus and check it against the BAM header before reading anything.
+
+    Returns the locus to actually use plus any fields the caller must surface —
+    a clamped region announces itself rather than quietly answering a different
+    question than the one asked.
+    """
+    loc = locus if isinstance(locus, Locus) else parse_locus(locus)
+    loc, note = resolve_bounds(loc)
+    return loc, ({"clamped": note} if note else {})
 
 
 def _depth_array(reads: list, locus: Locus) -> list[int]:
@@ -55,7 +70,10 @@ def _depth_array(reads: list, locus: Locus) -> list[int]:
     return depth
 
 
-def _quantiles(values: list[float], qs=(0.05, 0.25, 0.5, 0.75, 0.95)) -> dict:
+def _quantiles(values: list[float], qs=(0.05, 0.25, 0.75, 0.95)) -> dict:
+    """Nearest-rank quantiles. 0.5 is deliberately absent: `median` is reported
+    separately by `statistics.median`, and having both produced two slightly
+    different values for the same quantity."""
     if not values:
         return {}
     s = sorted(values)
@@ -64,6 +82,45 @@ def _quantiles(values: list[float], qs=(0.05, 0.25, 0.5, 0.75, 0.95)) -> dict:
         idx = min(int(q * (len(s) - 1)), len(s) - 1)
         out[f"p{int(q * 100)}"] = round(s[idx], 2)
     return out
+
+
+# MAPQ below this counts as "could be somewhere else". Exactly 0 is not enough:
+# minimap2 assigns MAPQ 1-3 to a read with a near-tied secondary alignment, so a
+# region where every read is ambiguous can show 0% MAPQ-0. Measured on
+# chr1:123,000,000-123,010,000 (alpha satellite): 177 reads at MAPQ 1, none at 0.
+MAPQ_AMBIGUOUS = 10
+
+
+def _mapq_stats(mapqs: list[int]) -> dict:
+    """Mean, median, and the shape of the distribution.
+
+    The histogram exists because mean/median/fraction-at-zero can all look
+    acceptable while every read in the region sits at MAPQ 1.
+    """
+    if not mapqs:
+        return {}
+    n = len(mapqs)
+    buckets = Counter()
+    for q in mapqs:
+        if q == 0:
+            buckets["0"] += 1
+        elif q < 10:
+            buckets["1-9"] += 1
+        elif q < 30:
+            buckets["10-29"] += 1
+        elif q < 60:
+            buckets["30-59"] += 1
+        else:
+            buckets["60"] += 1
+    return {
+        "mean": round(statistics.mean(mapqs), 1),
+        "median": statistics.median(mapqs),
+        "fraction_mapq0": round(sum(1 for q in mapqs if q == 0) / n, 4),
+        "fraction_below_10": round(
+            sum(1 for q in mapqs if q < MAPQ_AMBIGUOUS) / n, 4
+        ),
+        "histogram": {k: buckets.get(k, 0) for k in ("0", "1-9", "10-29", "30-59", "60")},
+    }
 
 
 # --------------------------------------------------------------------------
@@ -77,13 +134,14 @@ def resolve_locus(
 ) -> dict:
     """Turn a gene name or a region string into coordinates."""
     if region and not gene:
-        locus = parse_locus(region)
+        loc, extra = _region(region)
         return _envelope(
             PUBLIC,
-            locus=locus.compact,
-            pretty=str(locus),
-            length_bp=locus.length,
+            locus=loc.compact,
+            pretty=str(loc),
+            length_bp=loc.length,
             resolved_from="region string",
+            **extra,
         )
     if not gene:
         raise RegionError("give either a gene symbol or a region")
@@ -108,7 +166,7 @@ def resolve_locus(
 
 def region_summary(locus: str) -> dict:
     """What the reads over a region look like. The first question about anywhere."""
-    loc = _as_locus(locus)
+    loc, extra = _region(locus)
     reads = Reads.fetch(loc)
     if not reads:
         return _envelope(
@@ -116,7 +174,12 @@ def region_summary(locus: str) -> dict:
             locus=loc.compact,
             read_count=0,
             mean_depth=0.0,
-            note="no reads overlap this region — nothing can be said about it",
+            note=(
+                "no reads overlap this region. The coordinates are valid, so this "
+                "is a real absence of coverage rather than a bad request — but "
+                "absence of reads is not by itself evidence of a deletion."
+            ),
+            **extra,
         )
 
     depth = _depth_array(reads, loc)
@@ -142,12 +205,15 @@ def region_summary(locus: str) -> dict:
             "max": max(lengths),
             **_quantiles([float(x) for x in lengths]),
         },
-        mapping_quality={
-            "mean": round(statistics.mean(mapqs), 1),
-            "median": statistics.median(mapqs),
-            "fraction_mapq0": round(sum(1 for q in mapqs if q == 0) / len(mapqs), 4),
-        },
+        # Same statistics mappability judges, so the two tools cannot disagree.
+        mapping_quality=_mapq_stats(mapqs),
         strand_balance=round(forward / len(reads), 3),
+        depth_note=(
+            "min_depth and max_depth are per-base. coverage_profile reports "
+            "window means, which smooth single-base dips — the two will differ "
+            "and both are correct at their own resolution."
+        ),
+        **extra,
     )
 
 
@@ -157,7 +223,7 @@ def region_summary(locus: str) -> dict:
 
 def coverage_profile(locus: str, window: int = 100) -> dict:
     """Depth in windows across a region — where coverage dips or piles up."""
-    loc = _as_locus(locus)
+    loc, extra = _region(locus)
     if window < 1:
         raise RegionError("window must be at least 1 bp")
     reads = Reads.fetch(loc)
@@ -178,20 +244,32 @@ def coverage_profile(locus: str, window: int = 100) -> dict:
         n_windows=len(bins),
         mean_depth=round(mean, 2),
         coefficient_of_variation=round(cv, 3),
+        cv_note=(
+            f"CV is computed over {window:,} bp windows and is not comparable "
+            "across calls with different window sizes — a smaller window always "
+            "gives a larger CV."
+        ),
         zero_coverage_windows=sum(1 for b in bins if b == 0),
     )
     if len(bins) <= MAX_ROWS:
+        out["rows_are_adjacent"] = True
+        out["row_stride_bp"] = window
         out["windows"] = [{"start": p, "depth": d} for p, d in zip(pos, bins)]
     else:
         step = len(bins) // MAX_ROWS + 1
         out["windows"] = [
             {"start": pos[i], "depth": bins[i]} for i in range(0, len(bins), step)
         ]
+        # Stride belongs in the payload, not only in prose: anything that plots
+        # these rows would otherwise treat a 1-in-N sample as a continuous profile.
+        out["rows_are_adjacent"] = False
+        out["row_stride_bp"] = window * step
         out["note"] = (
-            f"{len(bins):,} windows reduced to {len(out['windows']):,} evenly spaced "
-            "samples; ask for a smaller region or larger window for every value"
+            f"{len(bins):,} windows reduced to {len(out['windows']):,} samples "
+            f"spaced {window * step:,} bp apart — rows are NOT adjacent. Ask for "
+            "a smaller region or larger window for every value."
         )
-    return _envelope(DERIVED, **out)
+    return _envelope(DERIVED, **out, **extra)
 
 
 # --------------------------------------------------------------------------
@@ -202,14 +280,20 @@ def mappability(locus: str) -> dict:
     """Can this region be trusted at all?
 
     Measured from the person's own reads rather than a generic reference track:
-    MAPQ 0 fraction, clipping, supplementary alignments, coverage evenness. That
-    is more honest for a BAM-first engine — it reports what *this* data can
-    resolve, not what an average genome could.
+    ambiguous read placement, clipping, supplementary alignments, coverage
+    evenness, depth against the genome baseline. That is more honest for a
+    BAM-first engine — it reports what *this* data can resolve, not what an
+    average genome could.
+
+    What it cannot know is reported too, in `cannot_distinguish`. The flags are
+    observations; the causes are the narrator's to weigh. An earlier version
+    asserted mechanisms ("the hallmark of collapsed repeats") that were simply
+    wrong on chrM and chrY, where high and low depth are ordinary biology.
 
     A reference mappability track (Umap/Bismap) is a Phase 2 addition and would
     let this distinguish "repetitive in the reference" from "poorly sequenced here".
     """
-    loc = _as_locus(locus)
+    loc, extra = _region(locus)
     reads = Reads.fetch(loc, primary_only=False)
     if not reads:
         return _envelope(
@@ -218,11 +302,12 @@ def mappability(locus: str) -> dict:
             verdict="no_data",
             reason="no reads overlap this region",
             trustworthy=False,
+            **extra,
         )
 
     primary = [r for r in reads if not (r.is_secondary or r.is_supplementary)]
     supp = sum(1 for r in reads if r.is_supplementary)
-    mapq0 = sum(1 for r in primary if r.mapping_quality == 0)
+    mapqs = [r.mapping_quality for r in primary]
 
     clipped = total = 0
     for r in primary:
@@ -238,7 +323,10 @@ def mappability(locus: str) -> dict:
     mean = statistics.mean(depth) if depth else 0.0
     cv = (statistics.pstdev(depth) / mean) if mean else 0.0
 
-    mapq0_frac = mapq0 / len(primary) if primary else 1.0
+    mq = _mapq_stats(mapqs)
+    # The gate is "could be somewhere else", not "is formally unplaceable".
+    ambiguous_frac = mq.get("fraction_below_10", 1.0) if primary else 1.0
+    mapq0_frac = mq.get("fraction_mapq0", 1.0) if primary else 1.0
     clip_frac = clipped / total if total else 0.0
     supp_frac = supp / len(reads)
     depth_ratio = mean / config.EXPECTED_DEPTH if config.EXPECTED_DEPTH else 1.0
@@ -254,27 +342,28 @@ def mappability(locus: str) -> dict:
         elif value >= caution:
             flags.append({"level": "caution", "metric": name, "note": fmt.format(value) + why})
 
-    check("mapq0", mapq0_frac, "{:.1%} of reads have MAPQ 0",
-          T["mapq0_caution"], T["mapq0_strong"],
-          " — they align equally well somewhere else (baseline here is 0%)")
+    check("ambiguous_placement", ambiguous_frac,
+          "{:.1%} of reads have MAPQ below 10",
+          T["mapq_lt10_caution"], T["mapq_lt10_strong"],
+          " — the aligner could not place them confidently (baseline here is 0%)")
     check("clipping", clip_frac, "{:.1%} of aligned bases are soft-clipped",
           T["clip_caution"], T["clip_strong"],
-          " — the reads disagree with the reference (baseline ~2%)")
-    check("coverage_evenness", cv, "coverage is uneven (CV {:.2f})",
+          " — the reads and the reference do not agree over those bases "
+          "(baseline ~2%)")
+    check("coverage_evenness", cv, "per-base coverage is uneven (CV {:.2f})",
           T["cv_caution"], T["cv_strong"], " — baseline ~0.05")
     check("supplementary", supp_frac, "{:.1%} of alignments are supplementary",
-          T["supp_caution"], T["supp_strong"], " — reads split across locations")
+          T["supp_caution"], T["supp_strong"], " — reads align in more than one piece")
 
     if depth_ratio >= T["depth_excess_strong"]:
         flags.append({"level": "strong", "metric": "depth_excess",
-                      "note": f"depth is {depth_ratio:.1f}x the genome baseline — "
-                              "the hallmark of collapsed repeats piling reads up here"})
+                      "note": f"depth is {depth_ratio:.1f}x the genome baseline"})
     elif depth_ratio >= T["depth_excess_caution"]:
         flags.append({"level": "caution", "metric": "depth_excess",
                       "note": f"depth is {depth_ratio:.1f}x the genome baseline"})
     elif depth_ratio <= T["depth_low_strong"]:
         flags.append({"level": "strong", "metric": "depth_low",
-                      "note": f"depth is only {depth_ratio:.1f}x the genome baseline"})
+                      "note": f"depth is {depth_ratio:.1f}x the genome baseline"})
     elif depth_ratio <= T["depth_low_caution"]:
         flags.append({"level": "caution", "metric": "depth_low",
                       "note": f"depth is {depth_ratio:.1f}x the genome baseline"})
@@ -288,6 +377,28 @@ def mappability(locus: str) -> dict:
     else:
         verdict = "reliable"
 
+    # Context this tool has no model for. Named explicitly so a narrator can
+    # override a flag instead of repeating a false cause.
+    cannot = [
+        "whether unusual depth is a collapsed repeat, a copy-number difference "
+        "in this person, or the normal copy number of this sequence",
+        "ploidy — one copy is expected on chrX and chrY in a male sample, so "
+        "'depth_low' there is not a defect",
+        "organelle copy number — chrM carries hundreds of copies per cell, so "
+        "high depth there is expected",
+        "whether clipping means a structural difference, a mapping artefact, or "
+        "an artificial breakpoint such as the linearisation of the circular "
+        "mitochondrial genome",
+    ]
+    if loc.chrom in ("chrM", "chrMT", "MT", "M"):
+        cannot.insert(0, "NOTE: this is the mitochondrial genome — high depth "
+                         "and end-clipping are expected here and the flags above "
+                         "should not be read as mapping defects")
+    if loc.chrom in ("chrX", "chrY", "X", "Y"):
+        cannot.insert(0, f"NOTE: this is {loc.chrom} — in a male sample one copy "
+                         "is expected, so roughly half the autosomal depth is "
+                         "normal, not a defect")
+
     return _envelope(
         DERIVED,
         locus=loc.compact,
@@ -296,18 +407,24 @@ def mappability(locus: str) -> dict:
         reasons=[f["note"] for f in flags]
         or ["no red flags in read placement, clipping, evenness or depth"],
         flags=flags,
+        fraction_mapq_below_10=round(ambiguous_frac, 4),
         fraction_mapq0=round(mapq0_frac, 4),
+        mapq_histogram=mq.get("histogram", {}),
         fraction_clipped_bases=round(clip_frac, 4),
         fraction_supplementary=round(supp_frac, 4),
         coverage_cv=round(cv, 3),
         mean_depth=round(mean, 2),
         depth_vs_genome_baseline=round(depth_ratio, 2),
+        cannot_distinguish=cannot,
         method=(
-            "empirical, from this sample's own reads, with thresholds calibrated on "
-            "control regions; not a reference mappability track. A Umap/Bismap track "
-            "in Phase 2 would separate 'repetitive in the reference' from 'poorly "
-            "sequenced in this sample'."
+            "empirical, from this sample's own reads, with thresholds calibrated "
+            "on control regions; not a reference mappability track. The placement "
+            "metric counts MAPQ < 10 rather than MAPQ 0, because minimap2 gives "
+            "1-3 to near-tied alignments. A Umap/Bismap track in Phase 2 would "
+            "separate 'repetitive in the reference' from 'poorly sequenced in "
+            "this sample'."
         ),
+        **extra,
     )
 
 
@@ -315,91 +432,129 @@ def mappability(locus: str) -> dict:
 # 5. methylation_profile
 # --------------------------------------------------------------------------
 
-def methylation_profile(
-    locus: str, context: str = "CpG", min_depth: int = 5
+# How a modification call is turned into a site, and why each step is needed.
+#
+# 1. pysam reports modification positions in the coordinates of the *stored*
+#    read sequence, which is reference-oriented. On a reverse-strand read the
+#    called cytosine therefore appears as a G at that position (verified against
+#    these reads: 30/30 sampled calls on reverse reads sit on a G, 30/30 on
+#    forward reads sit on a C).
+# 2. A modified C on a reverse read belongs to the forward-strand C of the same
+#    CpG dyad, one base earlier. Hence the -1 reference shift, for cytosine only
+#    — an adenine modification has no dyad partner.
+# 3. CpG context is then a property of the molecule: the dyad's C must be
+#    followed by a G. On a forward read that is seq[q+1] == "G"; on a reverse
+#    read the dyad's C is seq[q-1] and the test is seq[q-1] == "C".
+#
+# Step 3 is the fix for the blind test's most dangerous finding. These reads
+# carry an all-context cytosine model (MM:Z:C+m, not CG+m), so filtering by
+# canonical base alone returns every cytosine in the window — about one per
+# 2.8 bp, three to six times real CpG density — and dilutes any CpG-island
+# measurement across cytosines that are never methylated in somatic DNA.
+
+_CYTOSINE_CONTEXTS = {"cpg", "cg"}
+_ALL_CYTOSINE = {"c", "cytosine", "5mc", "methylation", "any_c"}
+_ADENINE = {"6ma", "a", "adenine"}
+_EVERYTHING = {"all", "any", "*"}
+
+
+def _parse_context(context: str) -> tuple[set[str], bool, str]:
+    """-> (canonical bases to keep, restrict to CpG dyads, label)"""
+    want = (context or "CpG").strip().lower()
+    if want in _CYTOSINE_CONTEXTS:
+        return {"C"}, True, "CpG"
+    if want in _ALL_CYTOSINE:
+        return {"C"}, False, "any_C"
+    if want in _ADENINE:
+        return {"A"}, False, "6mA"
+    if want in _EVERYTHING:
+        return {"A", "C", "G", "T"}, False, "all"
+    raise RegionError(
+        f"unknown context {context!r}. Use 'CpG' (cytosines in a CG "
+        "dinucleotide — what people usually mean by methylation), 'any_C' "
+        "(every cytosine, all-context), '6mA', or 'all'."
+    )
+
+
+def _is_cpg(seq: str, q: int, reverse: bool) -> bool:
+    """Is this call's cytosine followed by a G on the molecule itself?"""
+    if reverse:
+        return q > 0 and seq[q] == "G" and seq[q - 1] == "C"
+    return q + 1 < len(seq) and seq[q] == "C" and seq[q + 1] == "G"
+
+
+def _collect_calls(
+    reads: list,
+    loc: Locus,
+    bases: set[str],
+    cpg_only: bool,
+    group_of: Callable[[object], str | None] | None = None,
 ) -> dict:
-    """Modification fractions per site, from the MM/ML tags in the reads.
+    """Walk the MM/ML tags once and bin the calls by group and site.
 
-    Nanopore calls these during basecalling, so they cost nothing extra and exist
-    at every covered site, not only where a variant was called. This is the part
-    a variant-list platform structurally cannot offer.
-
-    Two assumptions, stated because they matter:
-
-    1. A modified C on a read aligned to the reverse strand is attributed to the
-       forward-strand C of the same CpG dyad (ref position - 1). This shift applies
-       to cytosine modifications only — an adenine modification has no dyad partner.
-    2. `context` filters by canonical base, not by actual sequence context, because
-       the engine has no reference sequence loaded. 'CpG' therefore means "cytosine
-       modifications", which for a CpG-trained basecaller is the same set.
-
-    Phase 2 should cross-check both against modkit.
-
-    Note: this data carries 6mA calls as well as 5mC/5hmC, beyond what the read
-    group's `modbase_models` string advertises. They are reported, not hidden.
+    `group_of` lets a caller split the same pass by haplotype; reads it returns
+    None for are dropped. Counts are region-scoped throughout: an earlier version
+    tallied `modification_types` across each whole ~23 kb read while reporting
+    sites for the window only, which produced 198,745 "5mC calls" in a 101 bp
+    window.
     """
-    loc = _as_locus(locus)
-    reads = Reads.fetch(loc)
-
-    want = (context or "CpG").lower()
-    if want in ("cpg", "c", "5mc", "methylation"):
-        bases = {"C"}
-    elif want in ("6ma", "a", "adenine"):
-        bases = {"A"}
-    elif want in ("all", "any", "*"):
-        bases = {"A", "C", "G", "T"}
-    else:
-        raise RegionError(
-            f"unknown context {context!r}; use 'CpG', '6mA' or 'all'"
-        )
-
-    # site -> (canonical, mod_code) -> [probabilities]
-    sites: dict[int, dict[tuple[str, str], list[float]]] = defaultdict(
-        lambda: defaultdict(list)
+    groups: dict[str, dict[int, dict[tuple[str, str], list[float]]]] = defaultdict(
+        lambda: defaultdict(lambda: defaultdict(list))
     )
     mods_seen: Counter = Counter()
     mods_skipped: Counter = Counter()
+    non_cpg_dropped = 0
     reads_with_calls = 0
+    group_reads: Counter = Counter()
 
     for read in reads:
         mod = read.modified_bases
         if not mod:
             continue
+        seq = read.query_sequence
+        if not seq:
+            continue
+        group = "" if group_of is None else group_of(read)
+        if group is None:
+            continue
         reads_with_calls += 1
-        qpos_to_ref = {q: r for q, r in read.get_aligned_pairs(matches_only=True)}
+        group_reads[group] += 1
+        q2r = {q: r for q, r in read.get_aligned_pairs(matches_only=True)}
         for key, calls in mod.items():
             canonical = str(key[0])
+            reverse = key[1] == 1
             code = key[2]
             code = chr(code) if isinstance(code, int) else str(code)
-            if canonical not in bases:
-                mods_skipped[config.MOD_NAMES.get(code, code)] += len(calls)
-                continue
-            mods_seen[code] += len(calls)
-            # CpG dyad folding applies to cytosine only.
-            shift = -1 if (read.is_reverse and canonical == "C") else 0
+            name = config.MOD_NAMES.get(code, code)
+            keep_base = canonical in bases
+            shift = -1 if (reverse and canonical == "C") else 0
             for qpos, qual in calls:
-                ref = qpos_to_ref.get(qpos)
+                ref = q2r.get(qpos)
                 if ref is None:
                     continue
                 site = ref + shift + 1  # to 1-based
                 if not (loc.start <= site <= loc.end):
                     continue
-                sites[site][(canonical, code)].append((qual + 0.5) / 256.0)
+                if not keep_base:
+                    mods_skipped[name] += 1
+                    continue
+                if cpg_only and canonical == "C" and not _is_cpg(seq, qpos, reverse):
+                    non_cpg_dropped += 1
+                    continue
+                mods_seen[code] += 1
+                groups[group][site][(canonical, code)].append((qual + 0.5) / 256.0)
 
-    if not sites:
-        return _envelope(
-            DERIVED,
-            locus=loc.compact,
-            context=context,
-            distinct_positions=0,
-            n_rows=0,
-            reads_examined=len(reads),
-            note=(
-                "no modification calls matching this context — either no coverage, "
-                "no MM/ML tags, or the requested base carries no calls here"
-            ),
-        )
+    return {
+        "groups": groups,
+        "mods_seen": mods_seen,
+        "mods_skipped": mods_skipped,
+        "non_cpg_dropped": non_cpg_dropped,
+        "reads_with_calls": reads_with_calls,
+        "group_reads": group_reads,
+    }
 
+
+def _rows_for(sites: dict, min_depth: int) -> list[dict]:
     rows = []
     for site in sorted(sites):
         for (canonical, code), probs in sites[site].items():
@@ -417,46 +572,136 @@ def methylation_profile(
                     "mean_prob": round(statistics.mean(probs), 3),
                 }
             )
+    return rows
 
+
+def _summarise(rows: list[dict]) -> dict:
     by_mod: dict[str, list[float]] = defaultdict(list)
     for r in rows:
         by_mod[r["mod"]].append(r["fraction"])
+    return {
+        mod: {
+            "sites": len(fr),
+            "mean_fraction": round(statistics.mean(fr), 3),
+            "median_fraction": round(statistics.median(fr), 3),
+            "sites_above_50pct": sum(1 for f in fr if f >= 0.5),
+        }
+        for mod, fr in by_mod.items()
+    }
+
+
+def _6ma_caveat(summary: dict) -> str | None:
+    """6mA is reported because it is in the data, but it is almost certainly not
+    a measurement. The read group declares a 5mC/5hmC model only, and genomic 6mA
+    in humans is vanishingly rare; most reported signal is artefact."""
+    if "6mA" not in summary:
+        return None
+    return (
+        "6mA calls are present in the MM tags even though this BAM's read group "
+        f"declares only {config.MANIFEST['modbase_model']}, which does not produce "
+        "them. Human genomic 6mA is vanishingly rare and most reported signal is "
+        "artefact or cross-talk from the cytosine model. Treat these fractions as "
+        "unexplained provenance, not as a measurement, until reconciled against "
+        "modkit and the basecaller's actual configuration."
+    )
+
+
+def methylation_profile(
+    locus: str,
+    context: str = "CpG",
+    min_depth: int = 5,
+    summary_only: bool = False,
+) -> dict:
+    """Modification fractions per site, from the MM/ML tags in the reads.
+
+    Nanopore calls these during basecalling, so they cost nothing extra and exist
+    at every covered site, not only where a variant was called. This is the part
+    a variant-list platform structurally cannot offer.
+
+    `context` defaults to 'CpG', which now means what it says: cytosines sitting
+    in a CG dinucleotide on the molecule itself. Pass 'any_C' for the
+    all-context cytosine calls the basecaller actually emits, '6mA', or 'all'.
+    CpG context is read from the reads, not from a reference FASTA, so a site is
+    judged by the sequence of the molecules that cover it — which also means
+    this cannot report CpGs with no coverage. A local reference in Phase 2 would
+    give the denominator for those.
+    """
+    loc, extra = _region(locus)
+    reads = Reads.fetch(loc)
+    bases, cpg_only, label = _parse_context(context)
+
+    got = _collect_calls(reads, loc, bases, cpg_only)
+    sites = got["groups"].get("", {})
+
+    if not sites:
+        return _envelope(
+            DERIVED,
+            locus=loc.compact,
+            context=label,
+            distinct_positions=0,
+            n_rows=0,
+            reads_examined=len(reads),
+            non_cpg_calls_excluded=got["non_cpg_dropped"] or None,
+            note=(
+                "no modification calls matching this context — either no "
+                "coverage, no MM/ML tags, or no site here matches the requested "
+                "context"
+            ),
+            **extra,
+        )
+
+    rows = _rows_for(sites, min_depth)
+    summary = _summarise(rows)
 
     out = dict(
         locus=loc.compact,
-        context=context,
+        context=label,
+        context_definition=(
+            "cytosines in a CG dinucleotide, read from the aligned molecules"
+            if cpg_only
+            else f"all calls on canonical base(s) {''.join(sorted(bases))}, "
+            "with no sequence-context restriction"
+        ),
         distinct_positions=len({r["pos"] for r in rows}),
         n_rows=len(rows),
         min_depth=min_depth,
         reads_examined=len(reads),
-        reads_with_modification_calls=reads_with_calls,
+        reads_with_modification_calls=got["reads_with_calls"],
         modification_types={
-            config.MOD_NAMES.get(c, c): n for c, n in mods_seen.most_common()
+            config.MOD_NAMES.get(c, c): n for c, n in got["mods_seen"].most_common()
         },
         modification_types_excluded={
-            m: n for m, n in mods_skipped.most_common()
+            m: n for m, n in got["mods_skipped"].most_common()
         }
         or None,
-        summary={
-            mod: {
-                "sites": len(fr),
-                "mean_fraction": round(statistics.mean(fr), 3),
-                "median_fraction": round(statistics.median(fr), 3),
-                "sites_above_50pct": sum(1 for f in fr if f >= 0.5),
-            }
-            for mod, fr in by_mod.items()
-        },
+        counts_are_region_scoped=True,
+        summary=summary,
     )
-    if len(rows) <= MAX_ROWS:
+    if cpg_only:
+        out["non_cpg_calls_excluded"] = got["non_cpg_dropped"]
+        total_c = got["non_cpg_dropped"] + sum(got["mods_seen"].values())
+        out["cpg_share_of_cytosine_calls"] = (
+            round(sum(got["mods_seen"].values()) / total_c, 4) if total_c else None
+        )
+    caveat = _6ma_caveat(summary)
+    if caveat:
+        out["provenance_warning"] = caveat
+
+    if summary_only:
+        out["sites_omitted"] = (
+            f"{len(rows):,} rows withheld; summary_only was set"
+        )
+    elif len(rows) <= MAX_ROWS:
         out["sites"] = rows
     else:
         step = len(rows) // MAX_ROWS + 1
         out["sites"] = rows[::step]
         out["note"] = (
             f"{len(rows):,} sites reduced to {len(out['sites']):,} evenly spaced "
-            "samples; narrow the region for every site"
+            "samples; narrow the region, or pass summary_only=true if the "
+            "per-site table is not needed"
         )
-    return _envelope(DERIVED, **out)
+    return _envelope(DERIVED, **out, **extra)
 
 
 # --------------------------------------------------------------------------
@@ -469,27 +714,33 @@ MIN_LINKING_READS = 5
 MIN_AGREEMENT = 0.80
 MAX_HET_SITES = 200
 
+PHASE_METHOD = (
+    "read-backed greedy two-colouring over pileup heterozygous sites; "
+    "not a substitute for longphase/WhatsHap — use those for anything that matters"
+)
+PHASE_THRESHOLDS = {
+    "min_het_depth": MIN_HET_DEPTH,
+    "min_allele_fraction": MIN_ALLELE_FRACTION,
+    "min_linking_reads": MIN_LINKING_READS,
+    "min_agreement": MIN_AGREEMENT,
+}
 
-def phase_region(locus: str) -> dict:
-    """Read-backed phasing: which variants sit on the same physical molecule.
 
-    This BAM has no HP tags, so phasing is done here from the reads. Long reads
-    make it tractable — a 55 kb read links dozens of heterozygous sites directly,
-    with no statistical imputation.
+def _phase(loc: Locus, reads: list) -> dict:
+    """Assign reads to one of two haplotypes.
 
-    Deliberately simple: candidate heterozygous sites from the pileup, then a
-    greedy two-colouring of reads by allele agreement. It is not a substitute for
-    longphase or WhatsHap, and says so in `method`.
+    Returns the block structure and the read-name -> haplotype map. The map is
+    `identifying` (read names plus genotypes) and never leaves this module; tools
+    expose counts and per-haplotype aggregates built from it.
     """
-    loc = _as_locus(locus)
-    reads = Reads.fetch(loc)
     if len(reads) < MIN_HET_DEPTH:
-        return _envelope(
-            DERIVED,
-            locus=loc.compact,
-            phased=False,
-            reason=f"only {len(reads)} reads here; need at least {MIN_HET_DEPTH}",
-        )
+        return {
+            "phased": False,
+            "reason": f"only {len(reads)} reads here; need at least {MIN_HET_DEPTH}",
+            "assignment": {},
+            "blocks": [],
+            "hets": [],
+        }
 
     # Pass 1 — allele at each reference position, per read.
     per_read: dict[str, dict[int, str]] = {}
@@ -513,7 +764,6 @@ def phase_region(locus: str) -> dict:
         if alleles:
             per_read[read.query_name] = alleles
 
-    # Candidate heterozygous sites.
     hets: list[int] = []
     for pos, c in counts.items():
         total = sum(c.values())
@@ -530,22 +780,20 @@ def phase_region(locus: str) -> dict:
         hets = hets[::step]
 
     if len(hets) < 2:
-        return _envelope(
-            DERIVED,
-            locus=loc.compact,
-            phased=False,
-            heterozygous_sites=len(hets),
-            reason=(
+        return {
+            "phased": False,
+            "reason": (
                 "fewer than two heterozygous sites here — nothing to phase. "
                 "This region may simply be homozygous."
             ),
-            method="read-backed, greedy two-colouring",
-        )
+            "assignment": {},
+            "blocks": [],
+            "hets": hets,
+        }
 
     site_alleles = {p: [a for a, _ in counts[p].most_common(2)] for p in hets}
 
-    # Pass 2 — greedy phasing, extending a block while reads keep agreeing.
-    assignment: dict[str, int] = {}  # read -> 0 or 1
+    assignment: dict[str, int] = {}
     blocks: list[dict] = []
     current: list[int] = []
     confidences: list[float] = []
@@ -568,9 +816,7 @@ def phase_region(locus: str) -> dict:
 
     for pos in hets:
         a0, a1 = site_alleles[pos]
-        carriers = {
-            rid: al.get(pos) for rid, al in per_read.items() if pos in al
-        }
+        carriers = {rid: al.get(pos) for rid, al in per_read.items() if pos in al}
         carriers = {r: b for r, b in carriers.items() if b in (a0, a1)}
         if not current:
             for rid, base in carriers.items():
@@ -587,9 +833,7 @@ def phase_region(locus: str) -> dict:
             continue
 
         same = sum(
-            1
-            for r, b in linking.items()
-            if (assignment[r] == 0) == (b == a0)
+            1 for r, b in linking.items() if (assignment[r] == 0) == (b == a0)
         )
         agreement = max(same, len(linking) - same) / len(linking)
         if agreement < MIN_AGREEMENT:
@@ -608,34 +852,226 @@ def phase_region(locus: str) -> dict:
         confidences.append(agreement)
 
     close_block()
+    return {
+        "phased": bool(blocks),
+        "reason": None,
+        "assignment": assignment,
+        "blocks": blocks,
+        "hets": hets,
+    }
 
-    hap_counts = Counter(assignment.values())
+
+def phase_region(locus: str) -> dict:
+    """Read-backed phasing: which variants sit on the same physical molecule.
+
+    This BAM has no HP tags, so phasing is done here from the reads. Long reads
+    make it tractable — a 55 kb read links dozens of heterozygous sites directly,
+    with no statistical imputation.
+
+    Deliberately simple: candidate heterozygous sites from the pileup, then a
+    greedy two-colouring of reads by allele agreement. It is not a substitute for
+    longphase or WhatsHap, and says so in `method`.
+    """
+    loc, extra = _region(locus)
+    reads = Reads.fetch(loc)
+    ph = _phase(loc, reads)
+
+    if not ph["blocks"]:
+        return _envelope(
+            DERIVED,
+            locus=loc.compact,
+            phased=False,
+            heterozygous_sites=len(ph["hets"]),
+            reason=ph["reason"],
+            method=PHASE_METHOD,
+            **extra,
+        )
+
+    hap_counts = Counter(ph["assignment"].values())
     return _envelope(
         DERIVED,
         locus=loc.compact,
-        phased=bool(blocks),
-        heterozygous_sites=len(hets),
-        n_blocks=len(blocks),
-        blocks=blocks[:MAX_ROWS],
-        largest_block_bp=max((b["span_bp"] for b in blocks), default=0),
-        reads_assigned=len(assignment),
+        phased=True,
+        heterozygous_sites=len(ph["hets"]),
+        n_blocks=len(ph["blocks"]),
+        blocks=ph["blocks"][:MAX_ROWS],
+        largest_block_bp=max((b["span_bp"] for b in ph["blocks"]), default=0),
+        reads_assigned=len(ph["assignment"]),
         reads_total=len(reads),
         haplotype_read_counts={
             "hap1": hap_counts.get(0, 0),
             "hap2": hap_counts.get(1, 0),
         },
-        method=(
-            "read-backed greedy two-colouring over pileup heterozygous sites; "
-            "not a substitute for longphase/WhatsHap — use those for anything "
-            "that matters"
+        haplotype_labels=(
+            "hap1 and hap2 are arbitrary labels for the two molecules. Without "
+            "parental data they cannot be assigned to a parent, and the labels "
+            "are not stable between calls or between blocks."
         ),
-        thresholds={
-            "min_het_depth": MIN_HET_DEPTH,
-            "min_allele_fraction": MIN_ALLELE_FRACTION,
-            "min_linking_reads": MIN_LINKING_READS,
-            "min_agreement": MIN_AGREEMENT,
-        },
+        method=PHASE_METHOD,
+        thresholds=PHASE_THRESHOLDS,
+        **extra,
     )
+
+
+# --------------------------------------------------------------------------
+# 7. allele_specific_methylation
+# --------------------------------------------------------------------------
+
+def allele_specific_methylation(
+    locus: str,
+    context: str = "CpG",
+    min_depth: int = 5,
+    max_sites: int = MAX_ROWS,
+) -> dict:
+    """Methylation on each haplotype separately — the imprinting question.
+
+    Phasing and methylation both come from the same reads, but the join between
+    them is by read name, which is `identifying`. So the join happens here, in
+    one pass over one read set, and only per-haplotype aggregates come out. There
+    is deliberately no tool that emits read-name -> haplotype.
+
+    This is the clearest thing a BAM-first engine can do that a variant list
+    cannot: at an imprinted locus the two alleles carry different methylation,
+    and no genotype table can show that.
+
+    It reports a difference, not a parent of origin. Assigning hap1/hap2 to
+    mother or father needs trio data (HG003/HG004 are available for this sample
+    — Phase 2) or an imprinting-control-region prior.
+    """
+    loc, extra = _region(locus)
+    reads = Reads.fetch(loc)
+    bases, cpg_only, label = _parse_context(context)
+
+    ph = _phase(loc, reads)
+    if not ph["blocks"]:
+        return _envelope(
+            DERIVED,
+            locus=loc.compact,
+            context=label,
+            phased=False,
+            reason=(
+                (ph["reason"] or "could not phase this region")
+                + " Without two distinguishable haplotypes there is nothing to "
+                "compare, so no allele-specific statement can be made here — "
+                "which is not evidence that the two alleles are the same."
+            ),
+            heterozygous_sites=len(ph["hets"]),
+            method=PHASE_METHOD,
+            **extra,
+        )
+
+    assignment = ph["assignment"]
+
+    def group_of(read):
+        hap = assignment.get(read.query_name)
+        return None if hap is None else f"hap{hap + 1}"
+
+    got = _collect_calls(reads, loc, bases, cpg_only, group_of=group_of)
+    groups = got["groups"]
+
+    per_hap = {}
+    rows_by_hap = {}
+    for hap in ("hap1", "hap2"):
+        rows = _rows_for(groups.get(hap, {}), min_depth)
+        rows_by_hap[hap] = {r["pos"]: r for r in rows if r["mod"] == "5mC"}
+        per_hap[hap] = {
+            "reads": got["group_reads"].get(hap, 0),
+            "sites": len({r["pos"] for r in rows}),
+            "summary": _summarise(rows),
+        }
+
+    # Sites measured on both haplotypes, so the difference means something.
+    shared = sorted(set(rows_by_hap["hap1"]) & set(rows_by_hap["hap2"]))
+    paired = []
+    for pos in shared:
+        f1 = rows_by_hap["hap1"][pos]["fraction"]
+        f2 = rows_by_hap["hap2"][pos]["fraction"]
+        paired.append(
+            {
+                "pos": pos,
+                "hap1_fraction": f1,
+                "hap2_fraction": f2,
+                "difference": round(f1 - f2, 3),
+                "hap1_calls": rows_by_hap["hap1"][pos]["calls"],
+                "hap2_calls": rows_by_hap["hap2"][pos]["calls"],
+            }
+        )
+
+    diffs = [abs(p["difference"]) for p in paired]
+    signed = [p["difference"] for p in paired]
+    asm = {
+        "comparable_sites": len(paired),
+        "mean_absolute_difference": round(statistics.mean(diffs), 3) if diffs else None,
+        "median_absolute_difference": round(statistics.median(diffs), 3) if diffs else None,
+        "mean_signed_difference": round(statistics.mean(signed), 3) if signed else None,
+        "sites_differing_over_50pct": sum(1 for d in diffs if d > 0.5),
+        "sites_differing_over_30pct": sum(1 for d in diffs if d > 0.3),
+        "fraction_of_sites_differing_over_50pct": (
+            round(sum(1 for d in diffs if d > 0.5) / len(diffs), 3) if diffs else None
+        ),
+    }
+
+    # An imprinted locus looks like one haplotype near-fully methylated and the
+    # other near-zero, consistently across the island — not a scattering of
+    # differing sites. Stated as a pattern to check, not as a verdict.
+    interpretation = (
+        "The signature of imprinting is a consistent, near-complete split — one "
+        "haplotype methylated and the other not, across most comparable sites in "
+        "the island. Scattered differences at a minority of sites are more often "
+        "phasing noise or low per-site depth. Judge by "
+        "fraction_of_sites_differing_over_50pct together with the per-haplotype "
+        "mean_fraction, not by a handful of extreme sites."
+    )
+
+    out = dict(
+        locus=loc.compact,
+        context=label,
+        phased=True,
+        n_blocks=len(ph["blocks"]),
+        largest_block_bp=max((b["span_bp"] for b in ph["blocks"]), default=0),
+        heterozygous_sites=len(ph["hets"]),
+        reads_total=len(reads),
+        reads_assigned_to_a_haplotype=len(assignment),
+        per_haplotype=per_hap,
+        allele_specific_methylation=asm,
+        how_to_read=interpretation,
+        haplotype_labels=(
+            "hap1 and hap2 are arbitrary. This reports that the two alleles "
+            "differ, not which parent each came from — that needs trio data or "
+            "an imprinting-control-region prior."
+        ),
+        caveats=[
+            "Only reads assigned to a haplotype contribute; unassigned reads are "
+            "dropped, so per-haplotype depth is lower than region depth.",
+            "If the region spans more than one phase block, haplotype labels are "
+            "not consistent between blocks and the comparison mixes them. Check "
+            "n_blocks is 1 before trusting a whole-region difference.",
+            "Phasing here is greedy two-colouring, not longphase/WhatsHap.",
+        ],
+        method=(
+            "read-backed phasing and MM/ML modification calls joined on read "
+            "name in a single pass; read names are not emitted"
+        ),
+        thresholds=PHASE_THRESHOLDS,
+    )
+    if len(ph["blocks"]) > 1:
+        out["warning"] = (
+            f"this region contains {len(ph['blocks'])} phase blocks — haplotype "
+            "labels do not carry across block boundaries, so the whole-region "
+            "comparison is not meaningful. Ask for a single block's coordinates "
+            "instead (see phase_region)."
+        )
+    caveat = _6ma_caveat(per_hap["hap1"]["summary"]) or _6ma_caveat(
+        per_hap["hap2"]["summary"]
+    )
+    if caveat:
+        out["provenance_warning"] = caveat
+    out["sites"] = paired[:max_sites]
+    if len(paired) > max_sites:
+        out["sites_note"] = (
+            f"{len(paired):,} comparable sites, first {max_sites:,} shown"
+        )
+    return _envelope(DERIVED, **out, **extra)
 
 
 TOOLS = {
@@ -645,4 +1081,5 @@ TOOLS = {
     "mappability": mappability,
     "methylation_profile": methylation_profile,
     "phase_region": phase_region,
+    "allele_specific_methylation": allele_specific_methylation,
 }
