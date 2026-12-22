@@ -143,7 +143,7 @@ footer ul{padding-left:18px;margin:8px 0 0}
     <p class="dek">A person who has their DNA sequenced today receives a report about it. What does not exist is a way for that person to put their own questions to their own sequence, in their own words, without the sequence leaving their hands. g.engine is being built to close that gap: a catalogue of measurement tools that runs on the machine holding the reads, driven by a language model that never sees a base. Phase 1 is nine working tools and a policy gateway. This is a preview of a working system, not a release.</p>
     <p class="by">22 Dec 2026 · by B. · 9 min read · engine 1</p>
 
-    <div class="fig" id="devFig"><svg id="dev" role="img" aria-label="A sketch of the arrangement. On the left, three origins for a sequencing run: a clinic, a nanopore sequencer at home, and a sequencing service. Each returns the same thing, a file of aligned reads. An arrow leads to the centre, a single device holding the reads, the reference tables, nine measurement tools and a local open-weights language model. On the right, a person asking questions in their own words, with answers returning as numbers. Along the bottom of the device, a red line saying that sequence cannot leave the box."></svg></div>
+    <div class="fig" id="devFig"><svg id="dev" role="img" aria-label="A sketch of the arrangement. On the left, three origins for a sequencing run: a clinic, a nanopore sequencer at home, and a sequencing service. Each returns the same thing, a file of aligned reads. An arrow leads to the centre, a single device holding the reads, the reference tables, nine measurement tools and a local Qwen 14B language model served by llama.cpp. On the right, a person asking questions in their own words, with answers returning as numbers. Along the bottom of the device, a red line saying that sequence cannot leave the box."></svg></div>
     <p class="cap">The arrangement. The engine does not care where the sequencing happened, only that the result is a file of aligned reads. <i>Everything after that point runs on one machine</i>, including the model that turns a question into a plan.</p>
 
     <div class="asks">
@@ -222,7 +222,8 @@ footer ul{padding-left:18px;margin:8px 0 0}
       <p>Every tool returns an object, not a JSON string. The first version annotated them <code>-&gt; str</code>, so the SDK derived an output schema saying each tool returns a string, which is an advertised contract describing a genome analysis as text. Fixing the annotation fixed the payload and the schema together and cut the largest payload by 40%.</p>
       <p>The output schema is deliberately open. Every tool has two legitimate shapes, its result and a refusal, and a strict per-tool schema would make every honest refusal schema-invalid.</p>
       <p>refGene places <b>743 of 28,278 symbols (2.6%)</b> at more than one primary locus, and they are exactly the symbols where guessing hurts: SMN1 and SMN2, the amylase cluster, the pseudoautosomal genes that sit on chrX and chrY at once.</p>
-      <p>The on-device planner is an open-weights model, 4-bit, served by llama.cpp or vLLM. It needs no genomics in its weights, because it computes nothing: only the measurement layer produces numbers.</p>
+      <p>The on-device planner is a Qwen 14B instruct checkpoint at 4-bit, served by llama.cpp or vLLM, which is about 9 GB of a roughly 27 GB minimum budget once Evo 2 7B has taken 14 GB of it. Development has been against <code>qwen2.5:14b-instruct-q8_0</code>.</p>
+      <p>It needs no genomics in its weights, because it computes nothing: only the measurement layer produces numbers. Nothing the engine guarantees rests on which model sits in this slot, and the catalogue is written so that it can be exchanged for a larger one, or a later one, without touching a tool.</p>
     </aside>
   </div>
 </section>
@@ -401,7 +402,7 @@ footer ul{padding-left:18px;margin:8px 0 0}
       <div class="c" data-l="Constraint">People ask in their own words, and no two ask the same thing.</div>
       <div class="c" data-l="Rules out">A fixed report. A search box with a list of supported genes. Any interface whose questions were chosen in advance.</div>
       <div class="c" data-l="Built instead">A tool catalogue over MCP, where the description the model reads is generated from the code it calls, so the two cannot drift apart.</div>
-      <div class="c" data-l="Checked by">A large model on a network and a small open-weights model on the device call the same nine tools, with the same descriptions and the same gateway in the path.</div>
+      <div class="c" data-l="Checked by">A large model on a network and Qwen 14B on the device call the same nine tools, with the same descriptions and the same gateway in the path.</div>
 
       <div class="c" data-l="Constraint">Answers may be acted on medically.</div>
       <div class="c" data-l="Rules out">A confident number wherever one can be computed. Silently averaging over whatever data happens to be present.</div>
@@ -461,7 +462,7 @@ const vline=(x,y1,y2,col)=>`<line x1="${x}" x2="${x}" y1="${y1}" y2="${y2}" stro
 
 /* ================= Hero: the device, its inputs and its questions ================= */
 const SRC=[['A clinic','sequenced and aligned there'],['A sequencer at home','nanopore, basecalled by you'],['A sequencing service','the reads returned to you']];
-const INNER=[['Your aligned reads','the BAM, wherever it came from'],['Reference tables','downloaded once, then offline'],['Nine measurement tools','each answers from the reads'],['A local open-weights model','llama.cpp, drives the tools']];
+const INNER=[['Your aligned reads','the BAM, wherever it came from'],['Reference tables','downloaded once, then offline'],['Nine measurement tools','each answers from the reads'],['A local model: Qwen 14B','4-bit, served by llama.cpp']];
 const ASKQ=[['Is this gene silenced in me?'],['Do my two copies','behave differently?'],['Was this region read','deeply enough?'],['Is this gap mine, or','the reference\u2019s?']];
 const dv=$('dev');
 const drawDev=()=>{
