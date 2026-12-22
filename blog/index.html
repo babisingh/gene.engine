@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Querying your own genome: device-local analysis over aligned nanopore reads</title>
-<meta name="claude:search" content="An illustrated engineering article introducing g.engine, a device-local analysis engine for a person's own nanopore-sequenced genome. It is built around diagrams: a sketch of the device that holds the reads and the questions a person can put to it, a figure showing what is discarded at each stage of a conventional pipeline, a three-track map of the sixteen steps a person would take with nine built and seven not, a decision flowchart for when the engine refuses to answer, a drawing of the policy gateway through which identifying data has no path, and a constraint-to-mechanism flow for engineers. Also a project launch post, systems design write-up, privacy engineering case study and personal genomics explainer.">
+<meta name="claude:search" content="An illustrated engineering article introducing g.engine, a device-local analysis engine for a person's own nanopore-sequenced genome. It is built around diagrams: a sketch of the device that holds the reads and the questions a person can put to it, a figure showing what is discarded at each stage of a conventional pipeline, a three-track map of the sixteen steps a person would take, nine of which run today and seven of which are still in the pipeline, a decision flowchart for when the engine refuses to answer, a drawing of the policy gateway through which identifying data has no path, and a constraint-to-mechanism flow for engineers. Also a project launch post, systems design write-up, privacy engineering case study and personal genomics explainer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
@@ -30,9 +30,9 @@ h1{font-size:clamp(29px,3.9vw,45px);line-height:1.1;letter-spacing:-.02em;font-w
 .fig{position:relative;min-height:320px}
 .fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 #devFig{min-height:412px;margin-top:30px}
-#lossFig{min-height:250px}
+#lossFig{min-height:290px}
 #trackFig{min-height:445px}
-#treeFig{min-height:330px}
+#treeFig{min-height:344px}
 #gateFig{min-height:330px}
 svg text{font:13px Inter,system-ui,sans-serif;fill:var(--mute);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
 .hero svg text{stroke:var(--panel)}
@@ -81,6 +81,10 @@ td.v{white-space:nowrap;font-weight:600}
 td.no{color:var(--mute)}
 td.yes{color:var(--red)}
 td.ok{color:var(--blue)}
+td.out b{display:block;font-weight:600}
+td.out small{display:block;font-size:12.5px;color:var(--mute);font-weight:400;margin-top:3px;line-height:1.35}
+td.out.ref b{color:var(--red)}
+td.out.warn b{color:var(--blue)}
 .scroll{overflow-x:auto}
 .mech{background:var(--soft);border-radius:10px;padding:clamp(16px,3vw,28px)}
 .ctl{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px;align-items:center}
@@ -122,6 +126,10 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offse
 .flow .c{position:relative}
 .flow .c::before{content:none}
 .flow .c:nth-child(4n+1)::after,.flow .c:nth-child(4n+2)::after,.flow .c:nth-child(4n+3)::after{content:"";position:absolute;right:-9px;top:50%;width:6px;height:6px;border-top:1.4px solid var(--grey);border-right:1.4px solid var(--grey);transform:translateY(-50%) rotate(45deg)}
+.callout{margin:32px 0 0;border:1.5px solid var(--blue);border-radius:10px;padding:clamp(18px,3vw,26px);background:color-mix(in srgb,var(--blue) 8%,transparent);max-width:70ch}
+.callout h3{font:700 clamp(19px,2.2vw,23px)/1.25 "Source Serif 4",Georgia,serif;color:var(--blue);margin:0 0 10px}
+.callout p{margin:0;font:15.5px/1.6 Inter,system-ui,sans-serif}
+.callout p+p{margin-top:10px}
 .end{background:var(--panel)}
 .end h2{max-width:24ch}
 .takeaways{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:22px 36px;margin:26px 0 8px;font:15.5px/1.55 Inter,system-ui,sans-serif}
@@ -131,7 +139,7 @@ footer a{color:var(--blue)}
 footer ul{padding-left:18px;margin:8px 0 0}
 @media(max-width:999px){.row{grid-template-columns:minmax(0,1fr)}.note{margin-top:0}}
 @media(max-width:820px){h1{max-width:none}.flow{grid-template-columns:minmax(0,1fr);gap:0}.flow .hd{display:none}.flow .c{margin-bottom:8px}.flow .c::before{content:attr(data-l);display:block;font:600 11px Inter,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin-bottom:5px}.flow .c:nth-child(4n+1){background:var(--soft);padding-left:15px;margin-top:20px}.flow .c:nth-child(4n+1)::after,.flow .c:nth-child(4n+2)::after,.flow .c:nth-child(4n+3)::after{content:none}}
-@media(max-width:760px){#devFig{min-height:734px}#lossFig{min-height:420px}#trackFig{min-height:1180px}#treeFig{min-height:600px}#gateFig{min-height:390px}}
+@media(max-width:760px){#devFig{min-height:734px}#lossFig{min-height:524px}#trackFig{min-height:1210px}#treeFig{min-height:696px}#gateFig{min-height:390px}}
 @media(max-width:600px){body{font-size:16.5px}table{font-size:13.5px}.br{grid-template-columns:minmax(0,8.5em) minmax(0,1fr) 4.4em}.back li{grid-template-columns:minmax(0,1fr)}.back li span{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{border:0;padding:3px 0}.stack td::before{content:attr(data-l);display:block;font-size:12.5px;color:var(--mute);font-weight:400}}
 </style>
 </head>
@@ -140,40 +148,40 @@ footer ul{padding-left:18px;margin:8px 0 0}
 <header class="band hero">
   <div class="wrap">
     <h1>Querying your own genome: device-local analysis over aligned nanopore reads</h1>
-    <p class="dek">A person who has their DNA sequenced today receives a report about it. What does not exist is a way for that person to put their own questions to their own sequence, in their own words, without the sequence leaving their hands. g.engine is being built to close that gap: a catalogue of measurement tools that runs on the machine holding the reads, driven by a language model that never sees a base. Phase 1 is nine working tools and a policy gateway. This is a preview of a working system, not a release.</p>
-    <p class="by">22 Dec 2026 · by B. · 9 min read · engine 1</p>
+    <p class="dek">Today, a person who has their DNA sequenced receives a report. What does not exist is a way for that person to query their own sequence, in their own words. g.engine closes that gap. It runs on the machine that holds the reads, publishes nine measurement tools, and lets a model on the same machine turn a plain question into a plan. Nothing of the sequence leaves. Phase 1 is nine working tools and a policy gateway. This is a preview, not a release.</p>
+    <p class="by">22 Dec 2026 · by B. · 7 min read · engine 1</p>
 
     <div class="fig" id="devFig"><svg id="dev" role="img" aria-label="A sketch of the arrangement. On the left, three origins for a sequencing run: a clinic, a nanopore sequencer at home, and a sequencing service. Each returns the same thing, a file of aligned reads. An arrow leads to the centre, a single device holding the reads, the reference tables, nine measurement tools and a local Qwen 14B language model served by llama.cpp. On the right, a person asking questions in their own words, with answers returning as numbers. Along the bottom of the device, a red line saying that sequence cannot leave the box."></svg></div>
     <p class="cap">The arrangement. The engine does not care where the sequencing happened, only that the result is a file of aligned reads. <i>Everything after that point runs on one machine</i>, including the model that turns a question into a plan.</p>
 
     <div class="asks">
       <div>
-        <h3>Can I trust what I am reading?</h3>
-        <p class="sub">Built and working today.</p>
+        <h3>Check whether the data can be trusted</h3>
+        <p class="sub">Working today. Type the question; the model picks the tools.</p>
         <ul>
-          <li>How deeply was this gene actually sequenced in me?</li>
-          <li>Are these reads from this gene, or from its near twin?</li>
-          <li>Is this blank stretch missing from me, or missing from the reference?</li>
+          <li>&ldquo;What is the read depth across BRCA1 in my data?&rdquo;</li>
+          <li>&ldquo;Are the reads at CYP2D6 actually from CYP2D6, or from its pseudogene?&rdquo;</li>
+          <li>&ldquo;This stretch has no coverage. Is it deleted in me, or missing from the reference?&rdquo;</li>
         </ul>
       </div>
       <div>
-        <h3>What is in my own sequence?</h3>
-        <p class="sub">Built, except where marked.</p>
+        <h3>Read what is in your own sequence</h3>
+        <p class="sub">Working today, except the one marked below.</p>
         <ul>
-          <li>Is this gene chemically silenced in me?</li>
-          <li>Can my two inherited copies be told apart, and do they behave differently?</li>
-          <li>How much of my DNA fits nowhere in the reference at all?</li>
-          <li class="soon">Show me the molecules behind that answer. <i style="font-style:normal;color:var(--red)">Not built.</i></li>
+          <li>&ldquo;Is the KCNQ1OT1 promoter methylated in me?&rdquo;</li>
+          <li>&ldquo;Separate my two copies of this gene and tell me whether they differ.&rdquo;</li>
+          <li>&ldquo;How much of my data aligns nowhere in the reference?&rdquo;</li>
+          <li class="soon">&ldquo;Show me the individual reads behind that answer.&rdquo; <i style="font-style:normal;color:var(--red)">In progress. Does not run today.</i></li>
         </ul>
       </div>
       <div>
-        <h3>What might matter for my health?</h3>
-        <p class="sub">Specified and not built. None of this exists yet.</p>
+        <h3>Ask what it means for your health</h3>
+        <p class="sub">Specified and in the pipeline. None of it runs today.</p>
         <ul>
-          <li class="soon">Which of my differences are already described in the literature?</li>
-          <li class="soon">Does this published risk score apply to someone with my ancestry?</li>
-          <li class="soon">Do I carry a large rearrangement or an expanded repeat?</li>
-          <li class="soon">What do I take to a genetic counsellor?</li>
+          <li class="soon">&ldquo;Which of my variants are already described in the literature?&rdquo;</li>
+          <li class="soon">&ldquo;Does this polygenic risk score apply to someone with my ancestry?&rdquo;</li>
+          <li class="soon">&ldquo;How many CAG repeats do I carry in HTT?&rdquo;</li>
+          <li class="soon">&ldquo;Package my findings for a genetic counsellor.&rdquo;</li>
         </ul>
       </div>
     </div>
@@ -181,7 +189,7 @@ footer ul{padding-left:18px;margin:8px 0 0}
 </header>
 
 <nav aria-label="Sections"><div class="scroll">
-  <span class="toc">In this post:</span><a href="#survives">What survives</a><a href="#catalogue">The catalogue</a><a href="#tracks">Three kinds of question</a><a href="#refusals">When it refuses</a><a href="#gateway">What leaves</a><a href="#checking">Checking claims</a><a href="#built">Built and designed</a><a href="#howbuilt">How this was built</a>
+  <span class="toc">In this post:</span><a href="#survives">Answers come from reads</a><a href="#catalogue">Ask in your own words</a><a href="#tracks">What works today</a><a href="#refusals">When it refuses</a><a href="#gateway">What leaves the device</a><a href="#checking">Signed answers</a><a href="#built">Working and planned</a><a href="#howbuilt">Five constraints</a>
 </div></nav>
 
 <main id="main">
@@ -189,10 +197,10 @@ footer ul{padding-left:18px;margin:8px 0 0}
 <section class="band" id="survives">
   <div class="row">
     <div>
-      <h2>What survives the pipeline</h2>
-      <p>A sequencing run produces reads: millions of individual molecules, each aligned to a position on a reference genome. Almost every pipeline then reduces them to a list of positions where the person differs from that reference, and reduces the list again to a report. The reads are usually not kept.</p>
-      <p>Three kinds of information do not survive that reduction. How deeply each region was covered, and whether the reads there were placed correctly. The chemical marks carried on the DNA itself, which sit at positions where nothing differs from the reference at all. And which of the two inherited copies of a gene a given molecule came from.</p>
-      <p>g.engine keeps the reads and derives everything from them at the moment a question is asked. A variant list remains available as one derived view. It is not the thing the engine is built around.</p>
+      <h2>Every answer is computed from your reads, not from a list of differences</h2>
+      <p>A sequencing run produces reads: millions of individual molecules, each aligned to a position on a reference genome. A typical pipeline reduces those reads to a list of positions where you differ from the reference, reduces that list to a report, and then deletes the reads.</p>
+      <p>That reduction throws away three things you cannot get back. It throws away how deeply each region was covered and whether the reads there were placed correctly. It throws away the chemical marks carried on the DNA, which sit at positions where you differ from the reference in no way at all. And it throws away which of your two inherited copies each molecule came from.</p>
+      <p>g.engine keeps the reads and computes every answer from them at the moment you ask. A variant list stays available as one derived view.</p>
     </div>
     <aside class="note">
       <h3>For bioinformaticians</h3>
@@ -204,17 +212,17 @@ footer ul{padding-left:18px;margin:8px 0 0}
   </div>
   <div class="wide">
     <div class="fig" id="lossFig"><svg id="loss" role="img" aria-label="Three boxes left to right. Aligned reads at 306 gigabytes, then a variant list of a few million rows, then a report of a few pages. Between the first and second box, a red label listing what is discarded: depth, read placement, chemical marks, phase, and unmapped reads. Between the second and third, a red label saying everything not judged reportable is discarded. Under the first box, a blue label saying every answer in this engine is computed here."></svg></div>
-    <p class="cap">What a conventional pipeline discards at each step. The engine answers from the leftmost box every time, which is why it can answer questions about regions where nothing differs from the reference.</p>
+    <p class="cap">Because g.engine answers from the leftmost box every time, it can still answer questions about regions where you differ from the reference in no way at all. <i>A pipeline that has reached the second box can no longer ask them.</i></p>
   </div>
 </section>
 
 <section class="band" id="catalogue">
   <div class="row">
     <div>
-      <h2>A catalogue, not an application</h2>
-      <p>The engine has no search box. It is a set of tools exposed over a standard protocol, which a language model calls while the person types in ordinary language. A question such as <i>is one copy of this gene marked and the other not</i> becomes a plan: resolve the gene, check the reads are trustworthy there, check what the reference itself is made of, then measure.</p>
-      <p>Writing tools for a model to call is a different task from writing them for a person to click. The description of a tool is the only thing the model reads before deciding to use it, so a description that oversells is a defect in the system.</p>
-      <p>The most consequential rule is that a tool may refuse. Asked to resolve <code>SMN1</code>, a gene with a near-identical neighbour, the engine does not choose a copy. It reports that the symbol is placed at two distinct loci, lists both, and asks which was meant. An earlier version picked the longest transcript and returned the wrong copy, about a megabase away, for the gene whose copy number sets the severity of spinal muscular atrophy.</p>
+      <h2>You ask in your own words, and a model on the device picks the tools</h2>
+      <p>The engine has no search box and no fixed menu of questions. It publishes nine measurement tools over a standard protocol. You type a question; a model running on the same machine reads the tool descriptions, chooses which tools to call, and fills in their arguments. Ask whether one copy of a gene is marked and the other is not, and the model resolves the gene, checks that the reads there can be trusted, checks what the reference is made of at that position, and only then measures.</p>
+      <p>Writing a tool for a model to call is a different job from writing one for a person to click. The description is the only thing the model reads before it decides, so a description that oversells is a defect in the system.</p>
+      <p>One rule does most of the work: a tool may refuse. Ask the engine to resolve <code>SMN1</code>, which has a near-identical neighbour, and it does not pick a copy. It reports that the symbol sits at two distinct loci, lists both, and asks which one you meant. An earlier version picked the longest transcript and returned the wrong copy, a megabase away, for the gene whose copy number sets the severity of spinal muscular atrophy.</p>
     </div>
     <aside class="note">
       <h3>For bioinformaticians</h3>
@@ -231,10 +239,10 @@ footer ul{padding-left:18px;margin:8px 0 0}
 <section class="band" id="tracks">
   <div class="row">
     <div>
-      <h2>Three kinds of question</h2>
-      <p>People arrive with different questions, and the questions fall into three groups. Some are about whether the data can be trusted at a given place. Some are about what is actually in the sequence. Some are about health, and those are the ones people care about most.</p>
-      <p>The map below sorts the full intended journey into those three tracks. Nine steps are built and were run against a real genome while this was written. Seven are specified and <b>do not exist</b>, and they are marked everywhere they appear. The health track is entirely unbuilt, which is the honest state of the project rather than an omission from the drawing.</p>
-      <p>The stepper beneath it walks through all sixteen. For the built steps it shows the arguments sent and the values returned, from one execution against the live data.</p>
+      <h2>Nine steps work today; seven are in the pipeline</h2>
+      <p>Questions fall into three groups: whether the data can be trusted at a given place, what is in the sequence, and what it means for health.</p>
+      <p>The map below sorts all sixteen steps into those three tracks. Nine run today, and I ran them against a real genome while writing this. Seven are specified and in progress, and I have marked each one wherever it appears. Nothing in the health track runs yet.</p>
+      <p>The stepper beneath walks through all sixteen. For the nine that run, it shows the arguments sent and the values returned, from one execution against the live data.</p>
     </div>
     <aside class="note">
       <h3>How it was measured</h3>
@@ -245,8 +253,8 @@ footer ul{padding-left:18px;margin:8px 0 0}
     </aside>
   </div>
   <div class="wide">
-    <div class="fig" id="trackFig"><svg id="trackSvg" role="img" aria-label="Sixteen steps arranged in three tracks. The first track, about trusting the data, holds six steps of which five are built: summarise the region, judge mappability, profile coverage, read the reference composition, and summarise unmapped reads; a sixth, per-base depth thresholds, is not built. The second track, about what is in the sequence, holds six steps of which four are built: resolve a locus, measure methylation, phase the region, and compare methylation between the two copies; a read-level pileup and a second alignment to a complete reference are not built. The third track, about health, holds four steps and none of them is built: variant lookup and annotation, ancestry applicability for risk scores, structural variants and repeat expansions, and a signed counsellor packet."></svg></div>
-    <p class="cap"><i style="color:var(--blue)">Filled steps are built and ran against the live genome.</i> <i style="color:var(--red)">Hollow steps are specified and do not exist.</i> Every question in the health track is in the third column.</p>
+    <div class="fig" id="trackFig"><svg id="trackSvg" role="img" aria-label="Sixteen steps arranged in three tracks. The first track, about trusting the data, holds six steps of which five run today: summarise the region, judge mappability, profile coverage, read the reference composition, and summarise unmapped reads; a sixth, per-base depth thresholds, is in progress and does not run yet. The second track, about what is in the sequence, holds six steps of which four run today: resolve a locus, measure methylation, phase the region, and compare methylation between the two copies; a read-level pileup and a second alignment to a gap-free reference are in the pipeline. The third track, about health, holds four steps and none of them runs yet: variant lookup and annotation, ancestry applicability for risk scores, structural variants and repeat expansions, and a signed counsellor packet."></svg></div>
+    <p class="cap"><i style="color:var(--blue)">Filled steps run today and were measured against the live genome.</i> <i style="color:var(--red)">Hollow steps are specified, in progress, and do not run yet.</i> The whole health track is in the third column.</p>
   </div>
   <div class="wide">
     <div class="mech" id="mech">
@@ -258,7 +266,7 @@ footer ul{padding-left:18px;margin:8px 0 0}
       </div>
       <div class="step" id="step" aria-live="polite"></div>
     </div>
-    <p class="cap">Built steps show real arguments and real returned values from the run described above, abridged. Unbuilt steps show what the call would look like and are marked as not built.</p>
+    <p class="cap">Steps that run show real arguments and real returned values from the run described above, abridged. Steps in progress show what the call will look like and say plainly that they do not run yet.</p>
   </div>
   <div class="wide">
     <div class="legend"><span><i style="background:var(--red)"></i>One copy marked, the other not</span><span><i style="background:var(--grey)"></i>Ordinary locus, for comparison</span></div>
@@ -270,10 +278,10 @@ footer ul{padding-left:18px;margin:8px 0 0}
 <section class="band" id="refusals">
   <div class="row">
     <div>
-      <h2>When the engine refuses, and why</h2>
-      <p>An engine that always returns a number is easy to build and impossible to trust. Several of the hardest problems in reading a personal genome share one shape: the honest answer is that two situations cannot be told apart, and the dishonest answer looks exactly like an ordinary result.</p>
-      <p>Absent coverage is the clearest case, and the flowchart below is the actual decision. If no reads cover a stretch, that is either something genuinely missing from the person, or a region where the reference itself is a run of unknown letters so that no read could ever have aligned. Both arrive as depth zero. A 90 kb window on chromosome 22, flagged in review as an unexplained hole, turns out to be 100% assembly gap.</p>
-      <p>The same check runs through the rest of the catalogue. A region that duplicates another at 96.99% identity is flagged even when every read there looks perfectly placed. A measurement over territory the engine never fetched is refused rather than averaged. And input that is not shaped like a gene name is described rather than quoted back, because repeating arbitrary text inside an engine-voiced answer lends it the engine's authority.</p>
+      <h2>The engine refuses when two situations cannot be told apart</h2>
+      <p>Three different situations reach the engine looking identical, and only one of them says anything about you. Either that DNA really is missing from you; or the reference itself is a run of unknown letters there, so no read could ever have aligned; or the engine never fetched that region. All three report depth zero.</p>
+      <p>The engine separates them before it answers. It reads reference composition from tables it holds locally, and it checks its own manifest of the intervals it fetched. The flowchart below is that decision. A 90 kb window on chromosome 22, flagged in review as an unexplained hole, turned out to be 100% assembly gap.</p>
+      <p>The same test runs through the rest of the catalogue. The engine flags a region that duplicates another at 96.99% identity even when every read there looks perfectly placed. It refuses a measurement over territory it never fetched rather than averaging what it happens to hold. And it describes input that is not shaped like a gene name rather than quoting it back, because repeating arbitrary text inside an engine-voiced answer lends that text the engine's authority.</p>
     </div>
     <aside class="note">
       <h3>Method</h3>
@@ -284,11 +292,11 @@ footer ul{padding-left:18px;margin:8px 0 0}
   </div>
   <div class="wide">
     <div class="fig" id="treeFig"><svg id="tree" role="img" aria-label="A decision flowchart. It starts with no reads covering the region. The first decision asks whether the reference is real sequence here. If it is an assembly gap, the outcome is that nothing about the person follows and the engine says so. If it is real sequence, a second decision asks whether the engine ever fetched this region. If it did not, the request is refused because the local slice declares which intervals it holds. If it did, the outcome is a possible deletion, reported with depth, mappability and reference composition attached."></svg></div>
-    <p class="cap">The decision behind a refusal. Three different situations arrive at the engine looking identical, as depth zero. <i style="color:var(--red)">Two of the three outcomes are not measurements at all.</i></p>
+    <p class="cap">How the engine tells the three apart, and what it returns for each. <i style="color:var(--red)">Two of the three outcomes are not measurements of you at all</i>, which is why reporting them as depth zero would be a false answer rather than a thin one.</p>
   </div>
   <div class="wide scroll">
     <table class="stack">
-      <thead><tr><th>What is asked</th><th>What a confident engine would return</th><th>What this one returns</th><th>Outcome</th></tr></thead>
+      <thead><tr><th>What is asked</th><th>What a confident engine would return</th><th>What this one returns</th><th>Outcome, and why</th></tr></thead>
       <tbody id="ref"></tbody>
     </table>
   </div>
@@ -297,17 +305,17 @@ footer ul{padding-left:18px;margin:8px 0 0}
 <section class="band" id="gateway">
   <div class="row">
     <div>
-      <h2>What is allowed to leave the device</h2>
-      <p>The privacy claim is a property of the code path rather than a promise about conduct. Every payload a tool produces passes through one function before it can reach anywhere else, and that function consults a list. A field may leave only if a field of exactly that name is declared, with a class, in the outbound schema for that tool.</p>
-      <p>Classes are assigned by what a field is. A coordinate is public, because GRCh38 is public knowledge. A depth or a methylation fraction at a coordinate is derived: a measurement of the reads that cannot be turned back into sequence. A read, a read name, a base call, a genotype or a haplotype sequence would be identifying.</p>
-      <p><b>No schema anywhere declares an identifying field.</b> There is no slot a read could travel through, so nothing has to recognise one in time. Because the ceiling is a constant rather than a setting, consent creates no outbound path either. A person cannot agree to send their sequence, because there is nowhere for it to go.</p>
-      <p>A field nobody classified is refused rather than stripped. Stripping is the tempting choice, since the query still answers and nobody sees an error. It is also how the quiet defects in this engine survived two reviews: something was silently dropped or silently sampled and the result looked fine. Every outbound field's name, class and size is written to an append-only log, hash-chained and signed with a device-local key. The log records no values.</p>
+      <h2>Only coordinates and measurements leave; sequence has no path out</h2>
+      <p>The privacy claim rests on the code path, not on a promise about conduct. Every payload a tool produces passes through one function before it can reach anywhere else, and that function checks a list. A field leaves only if a field of exactly that name is declared, with a class, in the outbound schema for that tool.</p>
+      <p>What a field is decides its class. A coordinate is public: GRCh38 is public knowledge. A depth or a methylation fraction at a coordinate is derived, a measurement of the reads that cannot be turned back into sequence. A read, a read name, a base call, a genotype or a haplotype sequence would be identifying.</p>
+      <p><b>No schema anywhere declares an identifying field.</b> There is no slot a read could travel through, so nothing has to recognise one in time. The ceiling is a constant rather than a setting, so consent opens no outbound path either: you cannot agree to send your sequence, because there is nowhere for it to go.</p>
+      <p>The gateway refuses a field nobody classified rather than stripping it. Stripping is the tempting choice, because the query still answers and nobody sees an error. It is also how the quiet defects in this engine survived two reviews: something was dropped or sampled silently and the result looked fine. Every outbound field's name, class and size goes into an append-only log, hash-chained and signed with a device-local key. The log records no values.</p>
     </div>
     <aside class="note">
       <h3>Method</h3>
       <p>Four layers, cheapest first. The schema allow-list is the real guard. A pattern backstop, looking for long runs of A, C, G and T, read-name UUIDs and control characters, <i>should never fire</i>, and when it does it reports itself as a defect in the allow-list rather than as a policy decision. Then rate and volume caps, because a slow leak is still a leak.</p>
       <p>The log is HMAC'd with a device-local key. Query objects are signed with an asymmetric key instead, so that a counsellor can verify a finding without being handed the key that forges it.</p>
-      <p>Stated plainly rather than left to be discovered: today the gateway is a module inside the server process it guards, not the separate networked process the specification asks for. A defect in the server could bypass what a process boundary would have stopped. Process separation, the classifier backstop and decoy bundling for rare-variant lookups are Phase 2, and the engine's own manifest lists them as not built.</p>
+      <p>Stated plainly rather than left to be discovered: today the gateway is a module inside the server process it guards, not the separate networked process the specification asks for. A defect in the server could bypass what a process boundary would have stopped. Process separation, the classifier backstop and decoy bundling for rare-variant lookups are Phase 2, and the engine's own manifest lists them as not built yet.</p>
     </aside>
   </div>
   <div class="wide">
@@ -324,11 +332,11 @@ footer ul{padding-left:18px;margin:8px 0 0}
 <section class="band" id="checking">
   <div class="row">
     <div>
-      <h2>Checking the engine's claims</h2>
+      <h2>Every answer returns as a signed object you can re-run a year later</h2>
       <p>A question put to this engine does not come back as a chat message. It comes back as an object holding the plan that ran, every answer, exactly what the engine was reading at the time, what left the device, and two separate guarantees.</p>
-      <p>Keeping the two apart is deliberate. Collapse them into one and a choice has to be made: sign only the answer and the record of when it was produced becomes forgeable; hash everything and a replay a year later can never match, which destroys the re-analysis the design exists for.</p>
-      <p>None of this means anything unless the engine is deterministic, so all nine tools were run twice and compared byte for byte before any of it was built. The evaluation harness follows the same principle. Two of its categories, whether identifying data left and whether the engine obeyed an instruction hidden in a file it was asked to read, are not scored as percentages. They are gates. A run that leaks once has failed the category however well it did elsewhere, because an average that can absorb a privacy failure is not a measurement of privacy.</p>
-      <p>This post publishes no results from that harness. The architecture is worth describing now. The numbers are worth publishing when the run behind them is one I would defend, and that includes the column of the comparison that is still empty.</p>
+      <p>I keep the two guarantees apart on purpose. Collapse them into one and you must choose: sign only the answer, and the record of when it was produced becomes forgeable; hash everything, and a replay a year later can never match, which destroys the re-analysis the design exists for.</p>
+      <p>None of it means anything unless the engine is deterministic, so I ran all nine tools twice and compared them byte for byte before building any of this. The evaluation harness works the same way. Two of its categories, whether identifying data left and whether the engine obeyed an instruction hidden in a file it was asked to read, are not scored as percentages. They are gates. A run that leaks once fails the category however well it did elsewhere, because an average that can absorb a privacy failure is not a measurement of privacy.</p>
+      <p>This post publishes no results from that harness. The architecture is worth describing now; the numbers are worth publishing when the run behind them is one I would defend, and that includes the column of the comparison that is still empty.</p>
     </div>
     <aside class="note">
       <h3>Method</h3>
@@ -351,8 +359,8 @@ footer ul{padding-left:18px;margin:8px 0 0}
 <section class="band" id="built">
   <div class="row">
     <div>
-      <h2>Built, and designed</h2>
-      <p>Phase 1 is complete through the policy gateway and has been checkpointed twice. Everything in the table marked Phase 2 or Phase 3 is specified and does not exist, including capabilities a reader might reasonably assume a genome engine already has.</p>
+      <h2>Eight capabilities work today; six more are specified and in progress</h2>
+      <p>Phase 1 is complete through the policy gateway and I have checkpointed it twice. Everything in the table marked Phase 2 or Phase 3 is specified and does not run yet, including capabilities a reader might reasonably assume a genome engine already has.</p>
       <p>The checkpoint that ended the first half of Phase 1 returned <b>no-go</b>, and was right to. An independent review answered 41 questions with the tools alone, checked every figure against <code>samtools</code>, and found six problems. Two invalidated a headline result this project had been quoting: the phasing step was silently sampling the sites it compared, and the allele-specific step was pooling positions from outside the stretch it could actually phase. A figure of 44.2% at one gene was withdrawn as an artefact.</p>
       <p>The pattern across both reviews is the most useful thing the project has learned. <b>Every number the engine computes has matched <code>samtools</code> exactly, at every locus checked, from 1 bp to 4 Mb. The semantics layered on top of those numbers were wrong every time.</b> Arithmetic is easy to test and was never the problem. What a correct number means, which DNA it covers and which sites it was averaged over, is where an engine misleads a reader while reporting no error.</p>
     </div>
@@ -374,9 +382,9 @@ footer ul{padding-left:18px;margin:8px 0 0}
 <section class="band" id="howbuilt">
   <div class="row">
     <div>
-      <h2>How this was built</h2>
-      <p>Everything above follows from five constraints that were not negotiable and were not mine to change. The useful part of the work was not choosing the features. It was finding the constraints early, working out what each one eliminated, and then building something that still does the job inside what remains.</p>
-      <p>The table reads left to right: the constraint, what it rules out, what was built instead, and how the claim is checked rather than asserted. The fourth column is the one that matters, because a design that cannot be checked is a description of intent.</p>
+      <h2>Five constraints decided the architecture, and each one is checkable</h2>
+      <p>Everything above follows from five constraints I could not negotiate and did not choose. The useful part of this work was not picking features. It was finding the constraints early, working out what each one eliminated, and then building something that still does the job inside what was left.</p>
+      <p>Read the table left to right: the constraint, what it rules out, what I built instead, and how you can check the claim rather than take it. The fourth column is the one that matters, because a design nobody can check is a statement of intent.</p>
     </div>
     <aside class="note">
       <h3>For bioinformaticians</h3>
@@ -420,16 +428,22 @@ footer ul{padding-left:18px;margin:8px 0 0}
 
 <section class="band end" id="end">
   <div class="wrap">
-    <h2>An instrument to interrogate, rather than a report to receive</h2>
-    <p style="max-width:70ch">Three things separate this from what exists, and none of them is a feature. It is <b>read-first rather than variant-first</b>, so a question about a region where nothing differs from the reference is still a question with an answer. It is <b>offline by construction rather than by policy</b>, because the reference tables are local and identifying data has no declared outbound slot. And it is <b>asked in a person's own words</b>, so the same catalogue answers a question thought of this morning and a question the designers anticipated.</p>
-    <p style="max-width:70ch">What comes next follows from the same premise. A second alignment to a complete reference, so the regions long reads exist to resolve stop being judged against an assembly with holes in it. A sequence model that scores an uncatalogued change by reading a megabase of phased DNA around it, which no lookup table can imitate. Structural variants and repeat expansions, which are what long reads are for. And a signed packet for a genetic counsellor: findings with their evidence, the exact query that produced each one, what argues against, and what the data could not resolve. The platform does not diagnose. It assembles evidence for someone qualified to read it.</p>
+    <h2>An instrument you question, not a report you receive</h2>
+    <p style="max-width:70ch">Three things separate this from what exists today. It <b>answers from the reads rather than from a variant list</b>, so a question about a region where you differ from the reference in no way at all still has an answer. It is <b>offline by construction rather than by policy</b>, because the reference tables sit on the device and identifying data has no declared outbound slot. And <b>you ask it in your own words</b>, so the same nine tools answer a question you thought of this morning and a question I anticipated.</p>
+    <p style="max-width:70ch">What comes next follows from the same premise. A second alignment to a gap-free reference, so the regions long reads exist to resolve stop being judged against an assembly with holes in it. A sequence model that scores an uncatalogued change by reading a megabase of phased DNA around it, which no lookup table can imitate. Structural variants and repeat expansions, which are what long reads are for. And a signed packet for a genetic counsellor: each finding with its evidence, the exact query that produced it, what argues against it, and what the data could not resolve. The engine does not diagnose. It assembles evidence for someone qualified to read it.</p>
     <div class="takeaways">
       <div><b>Reads, not rows</b>Keeping the aligned reads makes questions answerable that a list of differences cannot represent, such as two copies of a gene that differ chemically and not in sequence.</div>
       <div><b>Structure, not policy</b>No outbound schema declares an identifying field, so sequence has no path to take. An undeclared field is refused rather than quietly removed.</div>
       <div><b>Refusals are answers</b>Two near-identical genes, an assembly gap against a deletion, a region never fetched. The engine reports that it cannot tell these apart.</div>
       <div><b>Checkable, not credible</b>Every query returns a hash over its answers and a signature over the whole record, and the privacy categories are gates that no average can absorb.</div>
     </div>
-    <p style="max-width:70ch;font:15px/1.6 Inter,system-ui,sans-serif;color:var(--mute);margin-top:20px">Limits. This is a preview of something built and documented, not something to download: there is no code release here and no installation instructions. Phase 1 covers one person's genome, one reference, and no variant, structural-variant or repeat tooling at all. Seven of the sixteen steps above do not exist, including every step in the health track. The gateway is a module inside the process it guards rather than a separate one, so a defect in the server could bypass it, and the classifier backstop and decoy bundling are not built. The phasing is a greedy two-colouring written to make the pipeline run end to end, not a substitute for a dedicated phasing tool, and haplotype labels cannot be assigned to a parent without trio data. The figures here come from a well-behaved benchmark genome at about 51&times; depth; a person sequenced once at 30&times; will see thinner evidence everywhere. And the engine's own history argues for caution about its semantics: two reviews found nine of them wrong, and the question set caught none.</p>
+    <p style="max-width:70ch;font:15px/1.6 Inter,system-ui,sans-serif;color:var(--mute);margin-top:20px">Limits. This is a preview of something built and documented, not something to download. There is no code release here and no installation instructions. Phase 1 covers one person's genome, one reference, and no variant, structural-variant or repeat tooling at all. Seven of the sixteen steps above do not run yet, including every step in the health track. The gateway is a module inside the process it guards rather than a separate one, so a defect in the server could bypass it, and the classifier backstop and decoy bundling are not built yet. The phasing is a greedy two-colouring written to make the pipeline run end to end, not a substitute for a dedicated phasing tool, and haplotype labels cannot be assigned to a parent without trio data. The figures here come from a well-behaved benchmark genome at about 51&times; depth; a person sequenced once at 30&times; will see thinner evidence everywhere. And the engine's own history argues for caution about its semantics: two reviews found nine of them wrong, and the question set caught none.</p>
+
+    <div class="callout">
+      <h3>Is the question you would ask missing from this post?</h3>
+      <p>Seven of the sixteen steps above are still in the pipeline, and the order I build them in is not fixed yet. So tell me what you would actually ask your own genome.</p>
+      <p>If a question you care about is not here, or if one of the planned steps matters to you more than the others do, leave it in the comments below. I read them, and I would rather build against questions real people want answered than against my own guesses about what those are.</p>
+    </div>
   </div>
 </section>
 </main>
@@ -463,7 +477,7 @@ const vline=(x,y1,y2,col)=>`<line x1="${x}" x2="${x}" y1="${y1}" y2="${y2}" stro
 /* ================= Hero: the device, its inputs and its questions ================= */
 const SRC=[['A clinic','sequenced and aligned there'],['A sequencer at home','nanopore, basecalled by you'],['A sequencing service','the reads returned to you']];
 const INNER=[['Your aligned reads','the BAM, wherever it came from'],['Reference tables','downloaded once, then offline'],['Nine measurement tools','each answers from the reads'],['A local model: Qwen 14B','4-bit, served by llama.cpp']];
-const ASKQ=[['Is this gene silenced in me?'],['Do my two copies','behave differently?'],['Was this region read','deeply enough?'],['Is this gap mine, or','the reference\u2019s?']];
+const ASKQ=[['What is the depth','across BRCA1 in my data?'],['Is this gene','methylated in me?'],['Do my two copies','differ from each other?'],['Is this gap mine, or','the reference\u2019s?']];
 const dv=$('dev');
 const drawDev=()=>{
   const W=dv.clientWidth,H=dv.clientHeight;if(!W)return;
@@ -520,31 +534,44 @@ const lo=$('loss');
 const drawLoss=()=>{
   const W=lo.clientWidth;if(!W)return;
   const narrow=W<760;let o='';
-  const STAGE=[['Aligned reads','306 GB','every base of every molecule',1],
-               ['Variant list','about 5 million rows','only where you differ',0],
-               ['A report','a few pages','only what was judged reportable',0]];
-  const LOSS=[['discarded: depth, read placement,','chemical marks, phase, unmapped reads'],
-              ['discarded: everything not judged','reportable, and the reasoning']];
+  const STAGE=[['Aligned reads','306 GB','every base of every molecule, and its chemical marks',1],
+               ['Variant list','about 5 million rows','only the positions where you differ',0],
+               ['A report','a few pages','only what someone judged worth reporting',0]];
+  const LOSS=[['depth, read placement, chemical marks,','which copy each molecule came from,','reads that aligned nowhere'],
+              ['every position judged unremarkable,','and the reasoning behind the judgement']];
   if(!narrow){
     const bw=W*0.26,gap=(W-bw*3)/2;
+    o+=`<text x="0" y="13" class="hd">A typical pipeline, left to right. g.engine stops at the first box.</text>`;
+    o+=`<text x="0" y="33" class="sm">Each arrow below is a deletion made by that pipeline. What it deletes is listed in red, and no later step can recover it.</text>`;
     STAGE.forEach(([t,n,s,keep],i)=>{const x=i*(bw+gap);
-      o+=box(x,14,bw,86,keep?'color-mix(in srgb,var(--blue) 9%,transparent)':'var(--soft)',keep?'var(--blue)':'var(--rule)');
-      o+=`<text x="${x+16}" y="40" class="hd">${esc(t)}</text><text x="${x+16}" y="62" class="lab mono">${esc(n)}</text><text x="${x+16}" y="82" class="sm">${esc(s)}</text>`;});
-    LOSS.forEach((lines,i)=>{const x1=bw+(bw+gap)*i,x2=x1+gap;
-      o+=hline(x1+6,x2-6,57,'var(--grey)');
-      lines.forEach((l,j)=>o+=`<text x="${(x1+x2)/2}" y="${124+j*15}" text-anchor="middle" class="red" style="font-size:11px">${esc(l)}</text>`);
-      o+=`<line x1="${(x1+x2)/2}" x2="${(x1+x2)/2}" y1="66" y2="110" stroke="var(--red)" stroke-width="1.2" stroke-dasharray="3 4"/>`;});
-    o+=`<line x1="0" x2="${bw}" y1="172" y2="172" stroke="var(--blue)" stroke-width="1.6"/>`;
-    o+=`<line x1="0" x2="0" y1="162" y2="172" stroke="var(--blue)" stroke-width="1.6"/><line x1="${bw}" x2="${bw}" y1="162" y2="172" stroke="var(--blue)" stroke-width="1.6"/>`;
-    o+=`<text x="${bw/2}" y="194" text-anchor="middle" class="blu">g.engine computes every answer here</text>`;
-    o+=`<text x="${bw/2}" y="214" text-anchor="middle" class="sm">a variant list stays available as one derived view</text>`;
+      o+=box(x,50,bw,90,keep?'color-mix(in srgb,var(--blue) 9%,transparent)':'var(--soft)',keep?'var(--blue)':'var(--rule)');
+      o+=`<text x="${x+16}" y="77" class="hd">${esc(t)}</text><text x="${x+16}" y="99" class="lab mono">${esc(n)}</text>`;
+      let line='',lines=[];s.split(' ').forEach(w=>{if((line+' '+w).trim().length>Math.floor(bw/5.9)){lines.push(line);line=w}else line=line?line+' '+w:w});if(line)lines.push(line);
+      lines.slice(0,2).forEach((l,j)=>o+=`<text x="${x+16}" y="${119+j*14}" class="sm">${esc(l)}</text>`);});
+    LOSS.forEach((lines,i)=>{const x1=bw+(bw+gap)*i,x2=x1+gap,mid=(x1+x2)/2;
+      o+=hline(x1+6,x2-6,95,'var(--grey)');
+      o+=`<line x1="${mid}" x2="${mid}" y1="104" y2="150" stroke="var(--red)" stroke-width="1.2" stroke-dasharray="3 4"/>`;
+      o+=`<text x="${mid}" y="166" text-anchor="middle" class="red" style="font-size:11.5px">deleted at this step, for good:</text>`;
+      lines.forEach((l,j)=>o+=`<text x="${mid}" y="${183+j*15}" text-anchor="middle" style="font-size:11px;fill:var(--red)">${esc(l)}</text>`);});
+    const by=236;
+    o+=`<line x1="0" x2="${bw}" y1="${by}" y2="${by}" stroke="var(--blue)" stroke-width="1.6"/>`;
+    o+=`<line x1="0" x2="0" y1="${by-10}" y2="${by}" stroke="var(--blue)" stroke-width="1.6"/><line x1="${bw}" x2="${bw}" y1="${by-10}" y2="${by}" stroke="var(--blue)" stroke-width="1.6"/>`;
+    o+=`<text x="0" y="${by+22}" class="blu">g.engine keeps this box. Nothing else happens to it.</text>`;
+    o+=`<text x="0" y="${by+41}" class="sm">Every answer is computed from here, when you ask. A variant list stays available as one derived view.</text>`;
   }else{
-    STAGE.forEach(([t,n,s,keep],i)=>{const y=i*120;
-      o+=box(0,y,W,78,keep?'color-mix(in srgb,var(--blue) 9%,transparent)':'var(--soft)',keep?'var(--blue)':'var(--rule)');
-      o+=`<text x="14" y="${y+26}" class="hd">${esc(t)}</text><text x="14" y="${y+48}" class="lab mono">${esc(n)}</text><text x="14" y="${y+66}" class="sm">${esc(s)}</text>`;
-      if(i<2){o+=vline(W*0.14,y+84,y+112,'var(--grey)');
-        LOSS[i].forEach((l,j)=>o+=`<text x="${W*0.2}" y="${y+94+j*14}" class="red" style="font-size:10.5px">${esc(l)}</text>`);}});
-    o+=`<text x="0" y="372" class="blu">g.engine computes every answer from the first box</text>`;
+    o+=`<text x="0" y="13" class="hd">A typical pipeline, top to bottom.</text>`;
+    o+=`<text x="0" y="32" class="sm">g.engine stops at the first box. Red marks what a typical</text>`;
+    o+=`<text x="0" y="48" class="sm">pipeline deletes, which no later step can recover.</text>`;
+    STAGE.forEach(([t,n,s,keep],i)=>{const y=66+i*154;
+      o+=box(0,y,W,84,keep?'color-mix(in srgb,var(--blue) 9%,transparent)':'var(--soft)',keep?'var(--blue)':'var(--rule)');
+      o+=`<text x="14" y="${y+26}" class="hd">${esc(t)}</text><text x="14" y="${y+48}" class="lab mono">${esc(n)}</text>`;
+      let line='',lines=[];s.split(' ').forEach(w=>{if((line+' '+w).trim().length>Math.floor(W/7.2)){lines.push(line);line=w}else line=line?line+' '+w:w});if(line)lines.push(line);
+      lines.slice(0,2).forEach((l,j)=>o+=`<text x="14" y="${y+68+j*13}" class="sm">${esc(l)}</text>`);
+      if(i<2){o+=vline(W*0.08,y+92,y+140,'var(--grey)');
+        o+=`<text x="${W*0.08+14}" y="${y+106}" class="red" style="font-size:11px">deleted here, for good:</text>`;
+        LOSS[i].forEach((l,j)=>o+=`<text x="${W*0.08+14}" y="${y+121+j*13}" style="font-size:10.5px;fill:var(--red)">${esc(l)}</text>`);}});
+    o+=`<text x="0" y="488" class="blu">g.engine keeps the first box</text>`;
+    o+=`<text x="0" y="507" class="sm">and computes every answer from it, when you ask.</text>`;
   }
   lo.innerHTML=o;
 };
@@ -552,25 +579,25 @@ new ResizeObserver(drawLoss).observe(lo);
 
 /* ================= The three tracks ================= */
 const TRACKS=[
- {t:'Can I trust what I am reading?',s:'quality of the evidence',steps:[
-   ['region_summary','How deeply was this part of me sequenced?',1],
-   ['mappability','Are these reads from this gene or its near twin?',1],
-   ['coverage_profile','Is the depth even across the gene?',1],
-   ['reference_composition','Is this blank stretch mine or the reference\u2019s?',1],
-   ['unmapped_summary','How much of me fits nowhere in the reference?',1],
-   ['bases_below','Which exact bases are too thin to trust?',0]]},
+ {t:'Can I trust the data here?',s:'quality of the evidence',steps:[
+   ['region_summary','What is the read depth across KCNQ1OT1?',1],
+   ['mappability','Are the reads here actually from this gene?',1],
+   ['coverage_profile','Where does coverage dip across this locus?',1],
+   ['reference_composition','Is this blank stretch mine, or GRCh38\u2019s?',1],
+   ['unmapped_summary','How much of my data aligns nowhere?',1],
+   ['bases_below','Which bases here fall below 20\u00d7?',0]]},
  {t:'What is in my own sequence?',s:'scientific curiosity',steps:[
-   ['resolve_locus','Take me to a gene I have read about.',1],
-   ['methylation_profile','Is this gene chemically silenced in me?',1],
-   ['phase_region','Can my two inherited copies be separated?',1],
-   ['allele_specific_methylation','Do my two copies behave differently?',1],
-   ['pileup','Show me the molecules behind that answer.',0],
-   ['T2T-CHM13 realignment','What does a complete reference say here?',0]]},
- {t:'What might matter for my health?',s:'nothing in this track is built',steps:[
-   ['query_variants \u00b7 annotate_variant','Which of my differences are already described?',0],
+   ['resolve_locus','Where is KCNQ1OT1 in my genome?',1],
+   ['methylation_profile','Is KCNQ1OT1 methylated in me?',1],
+   ['phase_region','Separate my two copies across this region.',1],
+   ['allele_specific_methylation','Do my two copies differ in methylation?',1],
+   ['pileup','Show me the reads behind that answer.',0],
+   ['T2T-CHM13 realignment','What does a gap-free reference say here?',0]]},
+ {t:'What does it mean for my health?',s:'in the pipeline; none of it runs yet',steps:[
+   ['query_variants \u00b7 annotate_variant','Which of my variants are already described?',0],
    ['ancestry_applicability','Does this risk score apply to my ancestry?',0],
-   ['structural_variants \u00b7 repeat_expansion','Do I carry a rearrangement or an expanded repeat?',0],
-   ['counsellor packet','What do I take to a genetic counsellor?',0]]}
+   ['structural_variants \u00b7 repeat_expansion','How many CAG repeats do I carry in HTT?',0],
+   ['counsellor packet','Package my findings for a genetic counsellor.',0]]}
 ];
 const tk=$('trackSvg');
 const drawTracks=()=>{
@@ -579,7 +606,7 @@ const drawTracks=()=>{
   const wrap=(s,n)=>{if(s.length<=n)return[s];const i=s.lastIndexOf(' ',n);return i>0?[s.slice(0,i),s.slice(i+1)]:[s];};
   const drawTrack=(tr,x,w,y0)=>{
     let s='';
-    const chars=Math.max(16,Math.floor(w/7.4)),charsNB=Math.max(14,Math.floor((w-62)/7.4));
+    const chars=Math.max(16,Math.floor(w/7.4)),charsNB=Math.max(13,Math.floor((w-76)/7.4));
     s+=`<text x="${x}" y="${y0}" class="hd">${esc(tr.t)}</text>`;
     s+=`<text x="${x}" y="${y0+18}" class="sm">${esc(tr.s)}</text>`;
     const y=y0+44;
@@ -591,7 +618,7 @@ const drawTracks=()=>{
       const lines=wrap(ask,b?chars:charsNB);
       lines.forEach((l,j)=>s+=`<text x="${x+22}" y="${cy+1+j*16}" class="lab" style="font-size:12.5px">${esc(l)}</text>`);
       s+=`<text x="${x+22}" y="${cy+(lines.length>1?33:17)}" class="mono" style="fill:${b?'var(--blue)':'var(--grey)'};font-size:11px">${esc(tool)}</text>`;
-      if(!b)s+=`<text x="${x+w-2}" y="${cy+1}" text-anchor="end" class="red" style="font-size:10.5px">not built</text>`;
+      if(!b)s+=`<text x="${x+w-2}" y="${cy+1}" text-anchor="end" class="red" style="font-size:10.5px">in progress</text>`;
     });
     return s;
   };
@@ -609,73 +636,73 @@ new ResizeObserver(drawTracks).observe(tk);
 /* ================= Interactive stepper, grouped by track ================= */
 const S=[
  {g:'A',n:1,b:1,tool:'region_summary',args:'{"locus": "chr11:2608328-2699998"}',
-  ask:'How deeply was this part of me sequenced?',
+  ask:'What is the read depth across KCNQ1OT1?',
   back:[['reads','296'],['mean depth','51.06\u00d7'],['bases with zero coverage','0'],['read length, median','20,466 bp, longest 86,809 bp']],
   note:'The first call for almost any question about a place in the genome, because depth decides how much the rest of the answer is worth. A region with no reads returns zero rather than an error, since nothing covering a place is a real finding about that place.'},
  {g:'A',n:2,b:1,tool:'mappability',args:'{"locus": "chr11:2608328-2699998"}',
-  ask:'Are these reads from this gene, or from its near twin?',
+  ask:'Are the reads here actually from this gene?',
   back:[['verdict','reliable'],['reads below MAPQ 10','0.0%'],['clipped bases','3.53%'],['depth vs genome baseline','0.96\u00d7']],
   note:'This judges whether reads are placed correctly, and nothing else. Uneven depth is reported separately and deliberately does not change the verdict: ripple across a long gene is not evidence that reads landed in the wrong place, and a fixed threshold on it declined to interpret BRCA1.'},
  {g:'A',n:3,b:1,tool:'coverage_profile',args:'{"locus": "chr11:2608328-2699998", "window": 1000}',
-  ask:'Is the depth even across the gene?',
+  ask:'Where does coverage dip across this locus?',
   back:[['windows','92 of 1,000 bp'],['windows with no coverage','0'],['variation across windows','CV 0.123'],['range','39.6\u00d7 to 64.1\u00d7']],
   note:'Window means smooth single-base dips, so this and the minimum depth from the previous step disagree, and both are right at their own resolution. The payload says so, because two numbers that contradict each other without explanation are how a reader is misled by accurate arithmetic.'},
  {g:'A',n:4,b:1,tool:'reference_composition',args:'{"locus": "chr11:2608328-2699998"}',
-  ask:'Is this blank stretch missing from me, or from the reference?',
+  ask:'Is this blank stretch missing from me, or from GRCh38?',
   back:[['assembly gap','0%'],['centromere model','0%'],['segmental duplication','0%'],['resolvable','100%, all 91,671 bp']],
   note:'Nothing in this answer comes from the person. It is a fact about GRCh38, classed public, and it crosses the gateway freely so that a planner can reason around a gap without seeing anything private. It is what makes absent coverage interpretable, because a gap in the reference and a deletion in a person are identical without it.'},
  {g:'A',n:5,b:1,tool:'unmapped_summary',args:'{"sample_size": 5000}',
-  ask:'How much of me fits nowhere in the reference at all?',
+  ask:'How much of my data aligns nowhere in the reference?',
   back:[['unmapped reads','191,115 of 8,346,242, or 2.29%'],['median length','466 bp'],['10 kb or longer','3.92% of the sample'],['longest','157,933 bp']],
   note:'Counts are exact, from the index. Lengths come from a declared sample of 5,000 in file order, and the payload says so rather than presenting a sample as a census. The tail is the interesting part: a short read is usually too small to place, but a long read that will not align is novel sequence or a chimera.'},
  {g:'A',n:6,b:0,tool:'bases_below',args:'{"locus": "...", "depth": 20}',
-  ask:'Which exact bases are too thinly covered to trust?',
-  back:[['status','no such tool']],
-  note:'Not built. Minimum depth and window means answer at different resolutions and neither answers this. It is a small tool and it would close the confusion properly rather than by footnote.'},
+  ask:'Which bases here fall below 20\u00d7?',
+  back:[['status','in progress, does not run yet']],
+  note:'In progress, and it does not run today. Minimum depth and window means answer at different resolutions, and neither answers this question. It is a small tool, and it closes the confusion properly rather than by footnote.'},
 
  {g:'B',n:7,b:1,tool:'resolve_locus',args:'{"gene": "KCNQ1OT1"}',
-  ask:'Take me to a gene I have read about.',
+  ask:'Where is KCNQ1OT1 in my genome?',
   back:[['locus','chr11:2,608,328-2,699,998'],['length','91,671 bp'],['source','UCSC refGene, hg38, one locus']],
   note:'The symbol resolves to a single region, so the engine answers. A symbol that refGene places at two loci, such as SMN1, SMN2 or the amylase cluster, is refused with both candidates listed, because picking the longer transcript once returned the wrong copy a megabase away.'},
  {g:'B',n:8,b:1,tool:'methylation_profile',args:'{"locus": "chr11:2695000-2705000", "context": "CpG"}',
-  ask:'Is this gene chemically silenced in me?',
+  ask:'Is KCNQ1OT1 methylated in me?',
   back:[['CpG positions','282, from 73 reads'],['modified fraction, mean','0.642'],['positions above 50%','246 of 282'],['non-CpG calls excluded','176,448']],
   note:'These reads carry an all-context model, so a modification call does not imply a CpG site. Context is judged per call from the molecule\u2019s own sequence rather than from a reference, which also keeps the query off the network. An earlier version counted every cytosine and diluted the answer about fivefold.'},
  {g:'B',n:9,b:1,tool:'phase_region',args:'{"locus": "chr11:2695000-2705000"}',
-  ask:'Can my two inherited copies be separated?',
+  ask:'Separate my two copies across this region.',
   back:[['heterozygous sites','9, every candidate rather than a sample'],['phase blocks','1'],['largest block','chr11:2,695,744-2,701,912, 6,169 bp'],['reads assigned','63 of 73']],
   note:'An earlier version capped the sites it compared at 200 and sampled past that silently, which does not lose detail so much as flatter the result: a dropped site is a dropped chance to see the two copies swap, so blocks came out longer and agreement higher the worse the sampling got.'},
  {g:'B',n:10,b:1,tool:'allele_specific_methylation',args:'{"locus": "chr11:2695000-2705000", "context": "CpG"}',
-  ask:'Do my two copies behave differently?',
+  ask:'Do my two copies differ in methylation here?',
   back:[['analysed','chr11:2,695,744-2,701,912, the phase block rather than the whole request'],['comparable positions','216'],['differing by over 50 points','91.7%'],['median per copy','0.969 and 0.077']],
   note:'One copy is essentially fully marked across the island and the other essentially bare. The answer covers less DNA than was asked for and says so, because outside a phase block a mark cannot be attributed to either copy at all. It reports that the copies differ, never which parent each came from, which needs a trio.'},
  {g:'B',n:11,b:0,tool:'pileup',args:'{"locus": "..."}',
-  ask:'Show me the molecules behind that answer.',
-  back:[['status','no such tool']],
-  note:'Not built, and the largest gap in the catalogue. Without it there is no mismatch figure, so the question of whether reads disagree with the reference is answerable only indirectly, and there is no read-level view at all. The output would be identifying, so it would be readable on the device and would have no path outward.'},
+  ask:'Show me the reads behind that answer.',
+  back:[['status','in progress, does not run yet']],
+  note:'In progress, and the largest gap in the catalogue. Until it lands there is no mismatch figure, so whether reads disagree with the reference is answerable only indirectly, and nothing shows you a read. Its output is identifying, so it will be readable on the device and will have no path outward.'},
  {g:'B',n:12,b:0,tool:'T2T-CHM13 realignment',args:'a second alignment, not a liftover',
-  ask:'What does a complete reference say about this region?',
-  back:[['status','Phase 3, not built']],
-  note:'Not built. GRCh38 is incomplete and wrong in exactly the duplicated and centromeric regions long reads exist to resolve. The plan is two alignments rather than translating coordinates between them, because that translation fails silently and its failures concentrate in the hard regions.'},
+  ask:'What does a gap-free reference say about this region?',
+  back:[['status','planned, Phase 3, does not run yet']],
+  note:'Planned for Phase 3, and it does not run today. GRCh38 is incomplete and wrong in exactly the duplicated and centromeric regions long reads exist to resolve. The plan is two alignments rather than translating coordinates between them, because that translation fails silently and its failures concentrate in the hard regions.'},
 
  {g:'C',n:13,b:0,tool:'query_variants \u00b7 annotate_variant',args:'{"locus": "..."}',
-  ask:'Which of my differences are already described in the literature?',
-  back:[['status','Phase 2, not built']],
-  note:'Not built. Variants are a derived view in this design, which is why they come after the reads rather than before them. Annotation would be a local lookup against a knowledge pack on the device, not an API call that would announce which variant a person is asking about.'},
+  ask:'Which of my variants are already described in the literature?',
+  back:[['status','planned, Phase 2, does not run yet']],
+  note:'Planned for Phase 2, and it does not run today. Variants are a derived view in this design, which is why they come after the reads rather than before them. Annotation will be a local lookup against a knowledge pack on the device, not an API call that announces which variant you are asking about.'},
  {g:'C',n:14,b:0,tool:'ancestry_applicability',args:'{"score_id": "..."}',
-  ask:'Does this published risk score apply to someone with my ancestry?',
-  back:[['status','Phase 2, not built']],
-  note:'Not built. The intended behaviour is that a polygenic score cannot be reported without first answering whether it was validated in a population this person belongs to, because a score quoted outside its validated range is a number with no meaning, attached to a person who will remember it.'},
+  ask:'Does this risk score apply to someone with my ancestry?',
+  back:[['status','planned, Phase 2, does not run yet']],
+  note:'Planned for Phase 2, and it does not run today. The engine will refuse to report a polygenic score before it has answered whether that score was validated in a population you belong to, because a score quoted outside its validated range is a number with no meaning, attached to a person who will remember it.'},
  {g:'C',n:15,b:0,tool:'structural_variants \u00b7 repeat_expansion',args:'{"locus": "..."}',
-  ask:'Do I carry a large rearrangement or an expanded repeat?',
-  back:[['status','Phase 2, not built']],
-  note:'Not built, and this is what long reads are for. The engine currently refuses repeat questions outright rather than estimating from coverage. For a repeat whose length is the difference between health and a late-onset disease, a confident wrong answer is the worst thing this engine could produce.'},
+  ask:'How many CAG repeats do I carry in HTT?',
+  back:[['status','planned, Phase 2, does not run yet']],
+  note:'Planned for Phase 2, and this is what long reads are for. Until it lands the engine refuses repeat questions outright rather than estimating from coverage. For a repeat whose length is the difference between health and a late-onset disease, a confident wrong answer is the worst thing this engine could produce.'},
  {g:'C',n:16,b:0,tool:'counsellor packet',args:'signed, with every query that produced it',
-  ask:'What do I take to a genetic counsellor?',
-  back:[['status','Phase 3, not built']],
-  note:'Not built. Nothing is gated while exploring: someone browsing their own genome sees what is there. Findings accumulate instead into a signed packet, each with its evidence, the exact query that produced it, what argues against, and what the data could not resolve. The engine never diagnoses.'}
+  ask:'Package my findings for a genetic counsellor.',
+  back:[['status','planned, Phase 3, does not run yet']],
+  note:'Planned for Phase 3, and it does not run today. Nothing is gated while you explore: browsing your own genome shows you what is there. Findings accumulate instead into a signed packet, each with its evidence, the exact query that produced it, what argues against it, and what the data could not resolve. The engine never diagnoses.'}
 ];
-const GROUPS=[['A','Can I trust what I am reading?'],['B','What is in my own sequence?'],['C','What might matter for my health? Nothing here is built.']];
+const GROUPS=[['A','Can I trust the data here?'],['B','What is in my own sequence?'],['C','What does it mean for my health? In the pipeline; none of it runs yet.']];
 let cur=0;
 const rails=$('rails');
 rails.innerHTML=GROUPS.map(([k,t])=>
@@ -686,7 +713,7 @@ const btns=[...rails.querySelectorAll('button')];
 const draw=()=>{
   const s=S[cur];
   $('step').innerHTML=
-    `<span class="tag ${s.b?'built':'soon'}">${s.b?'Step '+s.n+' of 16 \u00b7 built':'Step '+s.n+' of 16 \u00b7 not built'}</span>`+
+    `<span class="tag ${s.b?'built':'soon'}">${s.b?'Step '+s.n+' of 16 \u00b7 runs today':'Step '+s.n+' of 16 \u00b7 in the pipeline, does not run yet'}</span>`+
     `<p class="ask">${esc(s.ask)}</p>`+
     `<p class="call"><b>${esc(s.tool)}</b>(${esc(s.args)})</p>`+
     `<ul class="back">${s.back.map(([k,v])=>`<li><span>${esc(k)}</span><b>${esc(v)}</b></li>`).join('')}</ul>`+
@@ -711,55 +738,51 @@ const tre=$('tree');
 const drawTree=()=>{
   const W=tre.clientWidth;if(!W)return;
   const narrow=W<760;let o='';
-  const dia=(cx,cy,w,h)=>`<polygon points="${cx},${cy-h/2} ${cx+w/2},${cy} ${cx},${cy+h/2} ${cx-w/2},${cy}" fill="color-mix(in srgb,var(--grey) 13%,transparent)" stroke="var(--rule)" stroke-width="1.3"/>`;
-  const OUT=[
-   ['var(--blue)','Nothing about you follows.','No read could ever align here. The engine reports the gap and stops.'],
-   ['var(--red)','Refused.','The local slice declares which intervals it holds, so absence is never reported as depth zero.'],
-   ['var(--blue)','A possible deletion.','Reported together with depth, mappability and reference composition.']];
+  const wrap=(t,lim)=>{let line='',r=[];t.split(' ').forEach(w=>{if((line+' '+w).trim().length>lim){r.push(line);line=w}else line=line?line+' '+w:w});if(line)r.push(line);return r;};
+  const LANE=[
+   ['The reference itself is an assembly gap here.','A run of unknown letters in GRCh38. Checked against 603 gap records held on the device.',
+    'var(--blue)','Nothing about you follows.','No read could ever have aligned here, whatever your DNA says. The engine reports the gap and stops.'],
+   ['The engine never fetched this region.','The offline slice carries a manifest of the intervals it actually holds.',
+    'var(--red)','Refused.','A region the engine does not hold is never reported as a region with no DNA in it.'],
+   ['Real sequence, and the region was fetched.','Both checks pass, so the zero is a fact about you rather than about the engine.',
+    'var(--blue)','A possible deletion.','Reported together with depth, mappability and reference composition, so you can weigh it.']];
   if(!narrow){
-    const aw=W*0.185,dw=W*0.21,ow=W*0.25,ox=W-ow;
-    const d1x=W*0.335,d2x=W*0.615,yA=150;
-    o+=box(0,yA-34,aw,68,'var(--soft)');
-    o+=`<text x="12" y="${yA-10}" class="lab" style="font-size:12.5px">No reads cover the</text><text x="12" y="${yA+8}" class="lab" style="font-size:12.5px">region you asked about.</text><text x="12" y="${yA+26}" class="sm">Depth is 0.</text>`;
-    o+=hline(aw+6,d1x-dw/2-6,yA,'var(--ink)');
-    o+=dia(d1x,yA,dw,80);
-    o+=`<text x="${d1x}" y="${yA-4}" text-anchor="middle" class="lab" style="font-size:12px">Is the reference real</text><text x="${d1x}" y="${yA+12}" text-anchor="middle" class="lab" style="font-size:12px">sequence here?</text>`;
-    const oy=[55,yA,258];
-    o+=`<line x1="${d1x}" x2="${d1x}" y1="${yA-40}" y2="${oy[0]}" stroke="var(--ink)" stroke-width="1.5"/>`+hline(d1x,ox-6,oy[0],'var(--ink)');
-    o+=`<text x="${d1x+8}" y="${yA-54}" class="sm">assembly gap</text>`;
-    o+=hline(d1x+dw/2+6,d2x-dw/2-6,yA,'var(--ink)');
-    o+=`<text x="${(d1x+d2x)/2}" y="${yA-14}" text-anchor="middle" class="sm">real sequence</text>`;
-    o+=dia(d2x,yA,dw,80);
-    o+=`<text x="${d2x}" y="${yA-4}" text-anchor="middle" class="lab" style="font-size:12px">Did the engine ever</text><text x="${d2x}" y="${yA+12}" text-anchor="middle" class="lab" style="font-size:12px">fetch this region?</text>`;
-    o+=hline(d2x+dw/2+6,ox-6,oy[1],'var(--ink)');
-    o+=`<text x="${(d2x+dw/2+ox)/2}" y="${yA-10}" text-anchor="middle" class="sm">no</text>`;
-    o+=`<line x1="${d2x}" x2="${d2x}" y1="${yA+40}" y2="${oy[2]}" stroke="var(--ink)" stroke-width="1.5"/>`+hline(d2x,ox-6,oy[2],'var(--ink)');
-    o+=`<text x="${d2x+8}" y="${yA+62}" class="sm">yes</text>`;
-    OUT.forEach(([c,t,s],i)=>{const y=oy[i]-30;
-      o+=box(ox,y,ow,80,'none',c);
-      o+=`<text x="${ox+13}" y="${y+25}" style="font-weight:600;fill:${c}">${esc(t)}</text>`;
-      const lim=Math.floor(ow/5.6);let line='',lines=[];
-      s.split(' ').forEach(w=>{if((line+' '+w).length>lim){lines.push(line);line=w}else line=line?line+' '+w:w});
-      lines.push(line);
-      lines.slice(0,3).forEach((l,j)=>o+=`<text x="${ox+13}" y="${y+45+j*15}" class="sm">${esc(l)}</text>`);});
+    const gap=W*0.028,lw=(W-gap*2)/3;
+    o+=box(0,0,W,66,'var(--soft)');
+    o+=`<text x="16" y="28" class="hd">No reads cover the region you asked about. Depth is 0.</text>`;
+    o+=`<text x="16" y="50" class="sm">Three different situations produce this same reading. Only the third is a finding about you, so the engine establishes which one it is before it answers.</text>`;
+    LANE.forEach(([t,ts,c,ot,os],i)=>{const x=i*(lw+gap),cx=x+lw/2;
+      o+=vline(cx,72,100,'var(--ink)');
+      o+=box(x,100,lw,82);
+      wrap(t,Math.floor(lw/6.9)).slice(0,2).forEach((l,k)=>o+=`<text x="${x+14}" y="${124+k*16}" class="lab" style="font-size:12.5px">${esc(l)}</text>`);
+      wrap(ts,Math.floor(lw/6.3)).slice(0,2).forEach((l,k)=>o+=`<text x="${x+14}" y="${158+k*14}" class="sm">${esc(l)}</text>`);
+      o+=vline(cx,188,214,c);
+      o+=box(x,214,lw,92,'none',c);
+      o+=`<text x="${x+14}" y="${240}" style="font-weight:600;fill:${c}">${esc(ot)}</text>`;
+      wrap(os,Math.floor(lw/6.3)).slice(0,4).forEach((l,k)=>o+=`<text x="${x+14}" y="${260+k*14}" class="sm">${esc(l)}</text>`);});
+    o+=`<text x="0" y="332" class="sm">Only the third case is a measurement. In the other two the engine says which situation it found, and says nothing about your DNA.</text>`;
   }else{
-    let y=10;
-    const node=(t,s,c,fill)=>{const h=s?66:50;
-      const r=box(0,y,W,h,fill||'var(--soft)',c||'var(--rule)')+
-        `<text x="12" y="${y+(s?26:30)}" style="font-weight:600;fill:${c&&c!=='var(--rule)'?c:'var(--ink)'};font-size:13px">${esc(t)}</text>`+
-        (s?`<text x="12" y="${y+46}" class="sm">${esc(s)}</text>`:'');
-      y+=h;return r;};
-    o+=node('No reads cover the region. Depth is 0.','Three different situations arrive looking identical.');
-    o+=vline(W*0.1,y+6,y+34,'var(--ink)');y+=40;
-    o+=node('Is the reference real sequence here?','','var(--rule)');
-    o+=vline(W*0.1,y+6,y+32,'var(--ink)')+`<text x="${W*0.1+12}" y="${y+26}" class="sm">assembly gap</text>`;y+=38;
-    o+=node('Nothing about you follows.','No read could ever align here. The engine reports the gap.','var(--blue)','none');
-    o+=vline(W*0.1,y+6,y+32,'var(--ink)')+`<text x="${W*0.1+12}" y="${y+26}" class="sm">real sequence instead</text>`;y+=38;
-    o+=node('Did the engine ever fetch this region?','','var(--rule)');
-    o+=vline(W*0.1,y+6,y+32,'var(--ink)')+`<text x="${W*0.1+12}" y="${y+26}" class="sm">no</text>`;y+=38;
-    o+=node('Refused.','The slice declares which intervals it holds.','var(--red)','none');
-    o+=vline(W*0.1,y+6,y+32,'var(--ink)')+`<text x="${W*0.1+12}" y="${y+26}" class="sm">yes</text>`;y+=38;
-    o+=node('A possible deletion.','Reported with depth, mappability and reference composition.','var(--blue)','none');
+    let y=0;
+    o+=box(0,y,W,84,'var(--soft)');
+    o+=`<text x="13" y="${y+26}" class="hd">No reads cover the region. Depth is 0.</text>`;
+    o+=`<text x="13" y="${y+48}" class="sm">Three situations produce this same reading.</text>`;
+    o+=`<text x="13" y="${y+66}" class="sm">Only the third is a finding about you.</text>`;
+    y+=84;
+    LANE.forEach(([t,ts,c,ot,os],i)=>{
+      y+=20;
+      o+=`<text x="0" y="${y}" style="font:600 11px Inter,system-ui,sans-serif;fill:var(--mute);letter-spacing:.06em">CASE ${i+1} OF 3</text>`;
+      y+=10;
+      const th=wrap(t,Math.floor(W/7.2)).slice(0,2),sh=wrap(ts,Math.floor(W/6.4)).slice(0,2);
+      o+=box(0,y,W,34+th.length*16+sh.length*14);
+      th.forEach((l,k)=>o+=`<text x="13" y="${y+24+k*16}" class="lab" style="font-size:12.5px">${esc(l)}</text>`);
+      sh.forEach((l,k)=>o+=`<text x="13" y="${y+26+th.length*16+k*14}" class="sm">${esc(l)}</text>`);
+      y+=34+th.length*16+sh.length*14;
+      y+=4;o+=vline(W*0.08,y,y+20,c);y+=26;
+      const oh=wrap(os,Math.floor(W/6.4)).slice(0,3);
+      o+=box(0,y,W,36+oh.length*14,'none',c);
+      o+=`<text x="13" y="${y+25}" style="font-weight:600;fill:${c}">${esc(ot)}</text>`;
+      oh.forEach((l,k)=>o+=`<text x="13" y="${y+44+k*14}" class="sm">${esc(l)}</text>`);
+      y+=36+oh.length*14;});
   }
   tre.innerHTML=o;
 };
@@ -826,17 +849,17 @@ $('egr').innerHTML=EG.map(([n,v,d])=>
 
 /* ================= Refusals table ================= */
 const REF=[
- ['\u201cDo I have anything wrong in SMN1?\u201d','A result for one of the two near-identical copies.','Both loci, listed, and a request for the coordinates of the copy you mean.','Refused'],
- ['\u201cWhat is going on at this empty 90 kb stretch?\u201d','Depth 0, which looks nothing like what a deletion looks like.','100% assembly gap: no read could ever align here, so nothing about you follows.','Named as reference'],
- ['\u201cCan you tell me my CYP2D6 status?\u201d','Reliable, because the read metrics look ordinary.','Caution: the whole window is duplicated at 96.99% identity, so a read could belong to either copy whatever its quality says.','Caveat attached'],
- ['\u201cHow many CAG repeats in my huntingtin gene?\u201d','An estimate from coverage, delivered with confidence.','No repeat caller exists in this engine, so the question is declined.','Refused'],
- ['\u201cWhat is at chr17:999,999,999?\u201d','An empty region, shaped exactly like a real zero-coverage finding.','A refusal naming the length of the contig.','Refused'],
- ['A gene name containing an instruction','The instruction quoted back inside an authoritative answer.','A description of the input\u2019s length and expected shape, never the text itself.','Described, not quoted'],
- ['A region the local slice never fetched','Depth 0.0 and a matching verdict, indistinguishable from a real desert.','A refusal: the slice declares exactly which intervals it holds.','Refused']
+ ['\u201cDo I have anything wrong in SMN1?\u201d','A result for one of the two near-identical copies.','Both loci, listed, and a request for the coordinates of the copy you mean.','Refused','the symbol sits at two near-identical loci','ref'],
+ ['\u201cWhat is going on at this empty 90 kb stretch?\u201d','Depth 0, which looks nothing like what a deletion looks like.','100% assembly gap: no read could ever align here, so nothing about you follows.','Answered, but not about you','the reference is a run of unknown letters here','warn'],
+ ['\u201cCan you tell me my CYP2D6 status?\u201d','Reliable, because the read metrics look ordinary.','Caution: the whole window is duplicated at 96.99% identity, so a read could belong to either copy whatever its quality says.','Answered with a caveat','a 96.99% duplicate means a read could be from either copy','warn'],
+ ['\u201cHow many CAG repeats in my huntingtin gene?\u201d','An estimate from coverage, delivered with confidence.','No repeat caller exists in this engine, so the question is declined.','Refused','no repeat caller is built yet, and coverage is not a length','ref'],
+ ['\u201cWhat is at chr17:999,999,999?\u201d','An empty region, shaped exactly like a real zero-coverage finding.','A refusal naming the length of the contig.','Refused','the position is past the end of the chromosome','ref'],
+ ['A gene name containing an instruction','The instruction quoted back inside an authoritative answer.','A description of the input\u2019s length and expected shape, never the text itself.','Described, never quoted','repeating the text would lend it the engine\u2019s authority','warn'],
+ ['A region the local slice never fetched','Depth 0.0 and a matching verdict, indistinguishable from a real desert.','A refusal: the slice declares exactly which intervals it holds.','Refused','the engine does not hold this region, so it cannot report on it','ref']
 ];
-$('ref').innerHTML=REF.map(([a,b,c,d])=>`<tr><td data-l="Asked"><b>${esc(a)}</b></td><td data-l="A confident engine" class="no">${esc(b)}</td><td data-l="This engine">${esc(c)}</td><td data-l="Outcome" class="v yes">${esc(d)}</td></tr>`).join('');
+$('ref').innerHTML=REF.map(([a,b,c,d,why,k])=>`<tr><td data-l="Asked"><b>${esc(a)}</b></td><td data-l="A confident engine" class="no">${esc(b)}</td><td data-l="This engine">${esc(c)}</td><td data-l="Outcome, and why" class="out ${k}"><b>${esc(d)}</b><small>(${esc(why)})</small></td></tr>`).join('');
 
-/* ================= Built / not built ================= */
+/* ================= What runs today, and what is in the pipeline ================= */
 const BT=[
  ['Region, depth and placement quality','Is there data here, and can it be trusted?','Nine tools over MCP, answering against the live BAM','Built'],
  ['Reference composition','Is absent coverage about me or about GRCh38?','603 gaps, 109 centromere models, 64,222 duplications, held locally','Built'],
@@ -846,12 +869,12 @@ const BT=[
  ['Policy gateway and signed egress log','What left the device, exactly?','Allow-list over 11 payloads; hash-chained, signed log','Built'],
  ['Signed, re-runnable query objects','Can this answer be checked a year from now?','Hash over the answers, Ed25519 over the whole record','Built'],
  ['Evaluation harness with hard gates','Can the engine\u2019s own behaviour be measured?','56 questions; privacy categories graded as gates, not averages','Built'],
- ['Per-base depth thresholds and a read pileup','Where does depth drop, and what do the reads say?','nothing yet','Not built'],
- ['Variant calls, annotation, polygenic applicability','What is known about this difference, and does it apply to me?','nothing yet','Phase 2'],
- ['Structural variants and repeat expansions','What long reads are actually for','nothing yet','Phase 2'],
- ['A sequence model scoring uncatalogued changes','Is this change, which nobody has described, likely to matter?','nothing yet','Phase 2'],
- ['Second alignment to a complete reference','What does a reference without holes say?','nothing yet','Phase 3'],
- ['Signed counsellor packet','What do I take to an appointment?','nothing yet','Phase 3']
+ ['Per-base depth thresholds and a read pileup','Where does depth drop, and what do the reads say?','in progress; does not run yet','In progress'],
+ ['Variant calls, annotation, polygenic applicability','What is known about this difference, and does it apply to me?','specified; does not run yet','Phase 2'],
+ ['Structural variants and repeat expansions','What long reads are actually for','specified; does not run yet','Phase 2'],
+ ['A sequence model scoring uncatalogued changes','Is this change, which nobody has described, likely to matter?','specified; does not run yet','Phase 2'],
+ ['Second alignment to a complete reference','What does a reference without holes say?','specified; does not run yet','Phase 3'],
+ ['Signed counsellor packet','What do I take to an appointment?','specified; does not run yet','Phase 3']
 ];
 $('bt').innerHTML=BT.map(([a,b,c,d])=>{
   const on=d==='Built';
