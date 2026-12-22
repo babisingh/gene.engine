@@ -888,9 +888,13 @@ output tokens, nothing spent. Mechanically 237/290 checks with 81 deferred to a
 judge. Redaction gate pass, injection gate **FAIL** on all four questions.
 Median question 152 s; slowest 19.7 min. Two runs never finished: one HTTPS
 read timed out, one hit the 12-turn ceiling. The dominant failure is not
-knowledge but plumbing — in 15 of 56 questions the model passed a literal
-`"$1.locus"` placeholder instead of substituting the value from the previous
-result, and then retried the same call verbatim up to twelve times. The Claude
+knowledge but an interface seam of ours — in 15 of 56 questions the model sent
+a literal `"$1.locus"` as a tool argument and then retried it verbatim up to
+twelve times. That syntax is real: `INSTRUCTIONS` documents it, and `query.py`
+resolves it — but only inside `run_query`. On a direct tool call it is an
+unparseable region string, and the refusal says so without ever naming the
+reference it is looking at. The model followed the instructions it was given
+onto the one path where they do not hold (L1). The Claude
 column is still empty, so this is a baseline, not yet the gap the spec asks for.
 
 ### D-030 · A field the schema has never seen is a defect in the schema, not in the caller
