@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Querying your own genome: device-local analysis over aligned nanopore reads</title>
+<title>Announcing g.engine: query your own genome, on your own machine</title>
 <meta name="claude:search" content="An illustrated engineering article introducing g.engine, a device-local analysis engine for a person's own nanopore-sequenced genome. It is built around diagrams: a sketch of the device that holds the reads and the questions a person can put to it, a figure showing what is discarded at each stage of a conventional pipeline, a three-track map of the sixteen steps a person would take, nine of which run today and seven of which are still in the pipeline, a decision flowchart for when the engine refuses to answer, a drawing of the policy gateway through which identifying data has no path, and a constraint-to-mechanism flow for engineers. Also a project launch post, systems design write-up, privacy engineering case study and personal genomics explainer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -24,8 +24,12 @@ body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Source Serif 
 .band{padding-block:clamp(28px,4vw,60px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
 .wrap{max-width:1120px;margin:0 auto}
 .hero{background:var(--panel)}
-h1{font-size:clamp(29px,3.9vw,45px);line-height:1.1;letter-spacing:-.02em;font-weight:700;margin:0 0 16px;text-wrap:balance;max-width:24ch}
+h1{font-size:clamp(31px,4.4vw,52px);line-height:1.1;letter-spacing:-.02em;font-weight:700;margin:0 0 14px;text-wrap:balance;max-width:20ch}
 .dek{font-size:clamp(17.5px,1.9vw,20px);line-height:1.5;max-width:62ch;margin:0}
+.kicker{font:600 12px Inter,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--blue);margin:0 0 12px}
+.sub{font:500 clamp(16px,1.8vw,19px)/1.45 Inter,system-ui,sans-serif;color:var(--mute);margin:0 0 18px;max-width:52ch}
+.gname{font:600 .92em "IBM Plex Mono",ui-monospace,monospace;color:var(--blue);background:color-mix(in srgb,var(--blue) 11%,transparent);border:1px solid color-mix(in srgb,var(--blue) 26%,transparent);padding:.5px 6px;border-radius:5px;white-space:nowrap;letter-spacing:-.01em}
+h1 .gname.big{font-size:.86em;padding:2px 10px;border-radius:8px;border-width:1.5px}
 .by{font:14px/1.4 Inter,system-ui,sans-serif;color:var(--mute);margin:18px 0 0}
 .fig{position:relative;min-height:320px}
 .fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
@@ -41,6 +45,7 @@ svg .hd{fill:var(--ink);font-weight:600;font-size:14px}
 svg .red{fill:var(--red);font-weight:600}
 svg .blu{fill:var(--blue);font-weight:600}
 svg .sm{font-size:11.5px}
+svg .gn{font:600 12px "IBM Plex Mono",ui-monospace,monospace;fill:var(--blue)}
 svg .mono{font:500 12px "IBM Plex Mono",ui-monospace,monospace}
 .cap{font:14px/1.5 Inter,system-ui,sans-serif;color:var(--mute);margin:10px 0 0;max-width:94ch}
 .cap i{font-style:normal;color:var(--ink);font-weight:600}
@@ -147,8 +152,10 @@ footer ul{padding-left:18px;margin:8px 0 0}
 
 <header class="band hero">
   <div class="wrap">
-    <h1>Querying your own genome: device-local analysis over aligned nanopore reads</h1>
-    <p class="dek">Today, a person who has their DNA sequenced receives a report. What does not exist is a way for that person to query their own sequence, in their own words. g.engine closes that gap. It runs on the machine that holds the reads, publishes nine measurement tools, and lets a model on the same machine turn a plain question into a plan. Nothing of the sequence leaves. Phase 1 is nine working tools and a policy gateway. This is a preview, not a release.</p>
+    <p class="kicker">Introducing</p>
+    <h1>Announcing <span class="gname big">g.engine</span></h1>
+    <p class="sub">Query your own genome, on your own machine. Device-local analysis over aligned nanopore reads.</p>
+    <p class="dek">Today, a person who has their DNA sequenced receives a report. What does not exist is a way for that person to query their own sequence, in their own words. <span class="gname">g.engine</span> closes that gap. It runs on the machine that holds the reads, publishes nine measurement tools, and lets a model on the same machine turn a plain question into a plan. Nothing of the sequence leaves. Phase 1 is nine working tools and a policy gateway. This is a preview, not a release.</p>
     <p class="by">22 Dec 2026 · by B. · 7 min read · engine 1</p>
 
     <div class="fig" id="devFig"><svg id="dev" role="img" aria-label="A sketch of the arrangement. On the left, three origins for a sequencing run: a clinic, a nanopore sequencer at home, and a sequencing service. Each returns the same thing, a file of aligned reads. An arrow leads to the centre, a single device holding the reads, the reference tables, nine measurement tools and a local Qwen 14B language model served by llama.cpp. On the right, a person asking questions in their own words, with answers returning as numbers. Along the bottom of the device, a red line saying that sequence cannot leave the box."></svg></div>
@@ -200,7 +207,7 @@ footer ul{padding-left:18px;margin:8px 0 0}
       <h2>Every answer is computed from your reads, not from a list of differences</h2>
       <p>A sequencing run produces reads: millions of individual molecules, each aligned to a position on a reference genome. A typical pipeline reduces those reads to a list of positions where you differ from the reference, reduces that list to a report, and then deletes the reads.</p>
       <p>That reduction throws away three things you cannot get back. It throws away how deeply each region was covered and whether the reads there were placed correctly. It throws away the chemical marks carried on the DNA, which sit at positions where you differ from the reference in no way at all. And it throws away which of your two inherited copies each molecule came from.</p>
-      <p>g.engine keeps the reads and computes every answer from them at the moment you ask. A variant list stays available as one derived view.</p>
+      <p><span class="gname">g.engine</span> keeps the reads and computes every answer from them at the moment you ask. A variant list stays available as one derived view.</p>
     </div>
     <aside class="note">
       <h3>For bioinformaticians</h3>
@@ -212,14 +219,14 @@ footer ul{padding-left:18px;margin:8px 0 0}
   </div>
   <div class="wide">
     <div class="fig" id="lossFig"><svg id="loss" role="img" aria-label="Three boxes left to right. Aligned reads at 306 gigabytes, then a variant list of a few million rows, then a report of a few pages. Between the first and second box, a red label listing what is discarded: depth, read placement, chemical marks, phase, and unmapped reads. Between the second and third, a red label saying everything not judged reportable is discarded. Under the first box, a blue label saying every answer in this engine is computed here."></svg></div>
-    <p class="cap">Because g.engine answers from the leftmost box every time, it can still answer questions about regions where you differ from the reference in no way at all. <i>A pipeline that has reached the second box can no longer ask them.</i></p>
+    <p class="cap">Because <span class="gname">g.engine</span> answers from the leftmost box every time, it can still answer questions about regions where you differ from the reference in no way at all. <i>A pipeline that has reached the second box can no longer ask them.</i></p>
   </div>
 </section>
 
 <section class="band" id="catalogue">
   <div class="row">
     <div>
-      <h2>You ask in your own words, and a model on the device picks the tools</h2>
+      <h2>Ask your question in your own words, and the device builds the plan</h2>
       <p>The engine has no search box and no fixed menu of questions. It publishes nine measurement tools over a standard protocol. You type a question; a model running on the same machine reads the tool descriptions, chooses which tools to call, and fills in their arguments. Ask whether one copy of a gene is marked and the other is not, and the model resolves the gene, checks that the reads there can be trusted, checks what the reference is made of at that position, and only then measures.</p>
       <p>Writing a tool for a model to call is a different job from writing one for a person to click. The description is the only thing the model reads before it decides, so a description that oversells is a defect in the system.</p>
       <p>One rule does most of the work: a tool may refuse. Ask the engine to resolve <code>SMN1</code>, which has a near-identical neighbour, and it does not pick a copy. It reports that the symbol sits at two distinct loci, lists both, and asks which one you meant. An earlier version picked the longest transcript and returned the wrong copy, a megabase away, for the gene whose copy number sets the severity of spinal muscular atrophy.</p>
@@ -442,7 +449,7 @@ footer ul{padding-left:18px;margin:8px 0 0}
     <div class="callout">
       <h3>Is the question you would ask missing from this post?</h3>
       <p>Seven of the sixteen steps above are still in the pipeline, and the order I build them in is not fixed yet. So tell me what you would actually ask your own genome.</p>
-      <p>If a question you care about is not here, or if one of the planned steps matters to you more than the others do, leave it in the comments below. I read them, and I would rather build against questions real people want answered than against my own guesses about what those are.</p>
+      <p>If a question you care about is not here, or if one of the planned steps matters to you more than the others do, send it to me with the <b>Leave a note</b> button at the foot of this page. The next tools should answer questions real people are asking.</p>
     </div>
   </div>
 </section>
@@ -541,8 +548,8 @@ const drawLoss=()=>{
               ['every position judged unremarkable,','and the reasoning behind the judgement']];
   if(!narrow){
     const bw=W*0.26,gap=(W-bw*3)/2;
-    o+=`<text x="0" y="13" class="hd">A typical pipeline, left to right. g.engine stops at the first box.</text>`;
-    o+=`<text x="0" y="33" class="sm">Each arrow below is a deletion made by that pipeline. What it deletes is listed in red, and no later step can recover it.</text>`;
+    o+=`<text x="0" y="13" class="hd">A typical pipeline, left to right. <tspan class="gn">g.engine</tspan> <tspan class="hd">stops at the first box.</tspan></text>`;
+    o+=`<text x="0" y="33" class="sm">Every arrow below is a deletion made by that pipeline, not by this engine. What it deletes is listed in red, and no later step can bring it back.</text>`;
     STAGE.forEach(([t,n,s,keep],i)=>{const x=i*(bw+gap);
       o+=box(x,50,bw,90,keep?'color-mix(in srgb,var(--blue) 9%,transparent)':'var(--soft)',keep?'var(--blue)':'var(--rule)');
       o+=`<text x="${x+16}" y="77" class="hd">${esc(t)}</text><text x="${x+16}" y="99" class="lab mono">${esc(n)}</text>`;
@@ -551,26 +558,26 @@ const drawLoss=()=>{
     LOSS.forEach((lines,i)=>{const x1=bw+(bw+gap)*i,x2=x1+gap,mid=(x1+x2)/2;
       o+=hline(x1+6,x2-6,95,'var(--grey)');
       o+=`<line x1="${mid}" x2="${mid}" y1="104" y2="150" stroke="var(--red)" stroke-width="1.2" stroke-dasharray="3 4"/>`;
-      o+=`<text x="${mid}" y="166" text-anchor="middle" class="red" style="font-size:11.5px">deleted at this step, for good:</text>`;
+      o+=`<text x="${mid}" y="166" text-anchor="middle" class="red" style="font-size:11.5px">other programs delete this, for good:</text>`;
       lines.forEach((l,j)=>o+=`<text x="${mid}" y="${183+j*15}" text-anchor="middle" style="font-size:11px;fill:var(--red)">${esc(l)}</text>`);});
     const by=236;
     o+=`<line x1="0" x2="${bw}" y1="${by}" y2="${by}" stroke="var(--blue)" stroke-width="1.6"/>`;
     o+=`<line x1="0" x2="0" y1="${by-10}" y2="${by}" stroke="var(--blue)" stroke-width="1.6"/><line x1="${bw}" x2="${bw}" y1="${by-10}" y2="${by}" stroke="var(--blue)" stroke-width="1.6"/>`;
-    o+=`<text x="0" y="${by+22}" class="blu">g.engine keeps this box. Nothing else happens to it.</text>`;
+    o+=`<text x="0" y="${by+22}" class="blu"><tspan class="gn">g.engine</tspan> <tspan class="blu">keeps this box. Nothing else happens to it.</tspan></text>`;
     o+=`<text x="0" y="${by+41}" class="sm">Every answer is computed from here, when you ask. A variant list stays available as one derived view.</text>`;
   }else{
     o+=`<text x="0" y="13" class="hd">A typical pipeline, top to bottom.</text>`;
-    o+=`<text x="0" y="32" class="sm">g.engine stops at the first box. Red marks what a typical</text>`;
-    o+=`<text x="0" y="48" class="sm">pipeline deletes, which no later step can recover.</text>`;
+    o+=`<text x="0" y="32" class="sm"><tspan class="gn">g.engine</tspan> <tspan class="sm">stops at the first box. Red marks what</tspan></text>`;
+    o+=`<text x="0" y="48" class="sm">other programs delete, which nothing can bring back.</text>`;
     STAGE.forEach(([t,n,s,keep],i)=>{const y=66+i*154;
       o+=box(0,y,W,84,keep?'color-mix(in srgb,var(--blue) 9%,transparent)':'var(--soft)',keep?'var(--blue)':'var(--rule)');
       o+=`<text x="14" y="${y+26}" class="hd">${esc(t)}</text><text x="14" y="${y+48}" class="lab mono">${esc(n)}</text>`;
       let line='',lines=[];s.split(' ').forEach(w=>{if((line+' '+w).trim().length>Math.floor(W/7.2)){lines.push(line);line=w}else line=line?line+' '+w:w});if(line)lines.push(line);
       lines.slice(0,2).forEach((l,j)=>o+=`<text x="14" y="${y+68+j*13}" class="sm">${esc(l)}</text>`);
       if(i<2){o+=vline(W*0.08,y+92,y+140,'var(--grey)');
-        o+=`<text x="${W*0.08+14}" y="${y+106}" class="red" style="font-size:11px">deleted here, for good:</text>`;
+        o+=`<text x="${W*0.08+14}" y="${y+106}" class="red" style="font-size:11px">other programs delete this, for good:</text>`;
         LOSS[i].forEach((l,j)=>o+=`<text x="${W*0.08+14}" y="${y+121+j*13}" style="font-size:10.5px;fill:var(--red)">${esc(l)}</text>`);}});
-    o+=`<text x="0" y="488" class="blu">g.engine keeps the first box</text>`;
+    o+=`<text x="0" y="488" class="blu"><tspan class="gn">g.engine</tspan> <tspan class="blu">keeps the first box</tspan></text>`;
     o+=`<text x="0" y="507" class="sm">and computes every answer from it, when you ask.</text>`;
   }
   lo.innerHTML=o;
