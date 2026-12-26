@@ -187,4 +187,14 @@ assembly gap from a deletion, which are otherwise indistinguishable.
 Development data: GIAB HG002 from `s3://ont-open-data/giab_2025.01/` — R10.4.1 SUP with 5mC
 and 5hmC, GRCh38-aligned, indexed, with pre-graded hap.py and truvari benchmarks.
 
+## Licence
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md) (`PolyForm-Noncommercial-1.0.0`). Any noncommercial
+purpose is permitted, and the licence names educational institutions, public research
+organizations and charities explicitly — so research and teaching use needs no permission and
+no notice. Commercial use is not granted here; it needs a separate licence from the licensor.
+
+This is a source-available licence, not an open-source one: it restricts a field of use, so it
+is not OSI-approved and GitHub will not show it as a recognised licence.
+
 Part of [Genethropic](https://genethropic.com).
